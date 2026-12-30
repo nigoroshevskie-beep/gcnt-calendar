@@ -29,12 +29,19 @@ function goToLogin() {
     }
   }
 
-  /* Подсвечивает пункт меню текущего раздела. */
+  /* Подсвечивает пункт меню текущего раздела.
+     Ссылки бывают и короткими (?p=index), и полными адресами приложения
+     (…/exec?p=index) — ищем параметр p в любом месте адреса. */
+  var CURRENT_PAGE = new URLSearchParams(location.search).get('p') || 'index';
+
+  function pageParam(href) {
+    var m = /[?&]p=([a-z]+)/.exec(href || '');
+    return m ? m[1] : '';
+  }
+
   function markActiveLink() {
-    var page = new URLSearchParams(location.search).get('p') || 'index';
     document.querySelectorAll('.app-nav a').forEach(function (a) {
-      var href = a.getAttribute('href') || '';
-      if (href.indexOf('?p=') === 0 && href.slice(3) === page) {
+      if (pageParam(a.getAttribute('href')) === CURRENT_PAGE) {
         a.classList.add('active');
       }
     });
@@ -57,8 +64,8 @@ function goToLogin() {
     settings: ico('<path d="M4 7h8.5M17.5 7H20M4 12h3.5M12.5 12H20M4 17h7.5M16.5 17H20"/><circle cx="15" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="17" r="2"/>')
   };
   document.querySelectorAll('.app-nav a').forEach(function (a) {
-    var m = /^\?p=(\w+)$/.exec(a.getAttribute('href') || '');
-    if (m && SECTION_ICONS[m[1]]) a.insertAdjacentHTML('afterbegin', SECTION_ICONS[m[1]]);
+    var p = pageParam(a.getAttribute('href'));
+    if (p && SECTION_ICONS[p]) a.insertAdjacentHTML('afterbegin', SECTION_ICONS[p]);
   });
 
   fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (res) {
