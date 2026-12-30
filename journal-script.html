@@ -1,0 +1,92 @@
+<script>
+'use strict';
+/* Журнал изменений (этап 5.6): чтение существующего audit_log (append-only). */
+(function () {
+  var page = 1;
+  /* esc, fmt — общие функции из common.html. */
+  function qs() {
+    return new URLSearchParams({
+      page: String(page), limit: '50',
+      dateFrom: document.getElementById('jr-datefrom').value,
+      dateTo: document.getElementById('jr-dateto').value,
+      actor: document.getElementById('jr-actor').value,
+      eventType: document.getElementById('jr-eventType').value,
+      objectId: document.getElementById('jr-object').value,
+    }).toString();
+  }
+  function load() {
+    document.getElementById('jr-error').classList.remove('show');
+    fetch('/api/journal?' + qs(), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (!body.ok) {
+          var b = document.getElementById('jr-error');
+          b.textContent = body.error || 'Не удалось получить журнал.';
+          b.classList.add('show');
+          return;
+        }
+        document.getElementById('jr-page').textContent =
+          'Записей: ' + body.total + ' · страница ' + body.page + ' из ' +
+          Math.max(1, Math.ceil(body.total / body.limit));
+        var entries = body.entries || [];
+        var box = document.getElementById('journalList');
+        if (!entries.length) {
+          box.innerHTML = '<div class="empty">Записи не найдены.</div>';
+          return;
+        }
+        box.innerHTML =
+          '<table><thead><tr><th>Дата и время</th><th>Пользователь</th>' +
+          '<th>Мероприятие</th><th>Тип действия</th><th>Изменения</th></tr></thead><tbody>' +
+          entries.map(function (r2) {
+            var changes = '';
+            if (r2.changes && r2.changes.length) {
+              changes = r2.changes.map(function (c) {
+                return '<div><small>' + esc(c.field) + ': «' + esc(c.from) +
+                  '» → «' + esc(c.to) + '»</small></div>';
+              }).join('');
+            } else changes = '<small>' + esc(r2.description || '') + '</small>';
+            return '<tr><td>' + fmt(r2.at) + '</td>' +
+              '<td>' + esc(r2.actor || 'система') + '</td>' +
+              '<td>' + (r2.eventName ? esc(r2.eventName) + ' <small>(' +
+                esc(r2.objectId) + ')</small>' : esc(r2.objectId || '—')) + '</td>' +
+              '<td>' + esc(r2.action) + '</td>' +
+              '<td>' + changes + '</td></tr>';
+          }).join('') +
+          '</tbody></table>';
+        document.getElementById('jr-prev').disabled = page <= 1;
+        document.getElementById('jr-next').disabled =
+          page >= Math.ceil(body.total / body.limit);
+        box.querySelectorAll('tr').forEach(function (tr, i) {
+          tr.style.cursor = 'pointer';
+          tr.addEventListener('click', function () {
+            var id = entries[i].objectId;
+            if (id && entries[i].objectType === 'Мероприятие') {
+              location.href = '?p=events';
+            }
+          });
+        });
+      }).catch(function () {
+        var b = document.getElementById('jr-error');
+        b.textContent = 'Сервис недоступен. Проверьте соединение и нажмите «Показать».';
+        b.classList.add('show');
+      });
+  }
+  document.getElementById('jr-load').addEventListener('click', function () { page = 1; load(); });
+  document.getElementById('jr-prev').addEventListener('click', function () { page--; load(); });
+  document.getElementById('jr-next').addEventListener('click', function () { page++; load(); });
+  fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (r) {
+    if (r.status !== 200) { location.href = '?p=login'; return null; }
+    return r.json();
+  }).then(function (body) {
+    if (!body) return;
+    var me = body.user;
+    document.getElementById('userInfo').textContent =
+      (me.fullName || me.email) + ' · ' + me.role;
+    if (me.role === 'Администратор') {
+      var l = document.getElementById('adminLink'); if (l) l.style.display = 'inline-flex';
+    }
+    load();
+  });
+})();
+
+</script>

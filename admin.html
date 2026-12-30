@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Администрирование — ГЦНТ</title>
+  <?!= styles(); ?>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-brand">
+      <img
+        src="<?= logoDataUrl() ?>"
+        alt="Государственный центр народного творчества Красноярского края"
+        class="app-logo"
+      >
+      <div class="app-brand-title">
+        <span>Календарь мероприятий</span>
+        <span>Государственный центр народного творчества Красноярского края</span>
+      </div>
+    </div>
+
+    <nav class="app-nav">
+      <a href="?p=index">Главная</a>
+      <a href="?p=calendar">Календарь</a>
+      <a href="?p=events">Мероприятия</a>
+      <a href="?p=reports" class="manager-only">Отчёты</a>
+      <a href="?p=journal" class="manager-only">Журнал</a>
+      <a id="adminLink" href="?p=admin">Администрирование</a>
+      <a id="settingsLink" href="?p=settings" style="display:none">Настройки</a>
+    </nav>
+
+    <div class="app-user">
+      <span id="userInfo"></span>
+      <button type="button" id="logoutBtn">Выйти</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="tabs">
+      <button data-tab="users" class="active">Пользователи</button>
+      <button data-tab="divisions">Подразделения</button>
+      <button data-tab="employees">Сотрудники</button>
+    </div>
+
+    <section id="tab-users" class="tab-page">
+      <div class="card">
+        <h2>Создание учётной записи</h2>
+        <form id="userCreateForm" class="inline">
+          <div class="form-grid">
+            <div><label>ФИО</label><input id="uc-name" maxlength="120" required></div>
+            <div><label>Электронная почта (аккаунт Google)</label>
+              <input id="uc-email" type="email" maxlength="254" required></div>
+            <div><label>Роль</label>
+              <select id="uc-role" required>
+                <option value="Администратор">Администратор</option>
+                <option value="Руководитель">Руководитель</option>
+                <option value="Сотрудник">Сотрудник</option>
+              </select></div>
+            <div><label>Подразделение</label>
+              <select id="uc-division"><option value="">— не выбрано —</option></select></div>
+          </div>
+          <button type="submit" class="primary" style="margin-top:14px">Создать учётную запись</button>
+          <div class="msg error" id="uc-error"></div>
+          <div class="msg ok" id="uc-ok">Учётная запись создана — пользователь входит своим аккаунтом Google.</div>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2>Учётные записи</h2>
+        <div class="toolbar">
+          <input id="us-search" placeholder="Поиск по ФИО или email">
+          <select id="us-role">
+            <option value="">Все роли</option>
+            <option>Администратор</option><option>Руководитель</option><option>Сотрудник</option>
+          </select>
+          <select id="us-status">
+            <option value="">Все статусы</option>
+            <option>Активен</option><option>Заблокирован</option>
+          </select>
+          <button id="us-refresh" class="primary" type="button">Обновить</button>
+        </div>
+        <div id="usersList"></div>
+      </div>
+    </section>
+
+    <section id="tab-divisions" class="tab-page" hidden>
+      <div class="card">
+        <h2>Добавить подразделение</h2>
+        <form id="divCreateForm" class="inline">
+          <div class="form-grid">
+            <div><label>Название</label><input id="dc-name" maxlength="150" required></div>
+            <div><label>Тип</label>
+              <select id="dc-type">
+                <option>Отдел</option><option>Сектор</option><option>Творческий коллектив</option>
+              </select></div>
+          </div>
+          <button type="submit" class="primary" style="margin-top:14px">Добавить</button>
+          <div class="msg error" id="dc-error"></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Справочник подразделений</h2>
+        <div class="toolbar">
+          <input id="ds-search" placeholder="Поиск по названию">
+          <button id="ds-refresh" class="primary" type="button">Обновить</button>
+        </div>
+        <div id="divisionsList"></div>
+      </div>
+    </section>
+
+    <section id="tab-employees" class="tab-page" hidden>
+      <div class="card">
+        <h2>Добавить сотрудника</h2>
+        <form id="empCreateForm" class="inline">
+          <div class="form-grid">
+            <div><label>ФИО</label><input id="ec-name" maxlength="120" required></div>
+            <div><label>Подразделение</label>
+              <select id="ec-division"><option value="">— не выбрано —</option></select></div>
+            <div><label>Должность</label><input id="ec-position" maxlength="120"></div>
+            <div><label>Email</label><input id="ec-email" type="email" maxlength="254"></div>
+            <div><label>Телефон</label><input id="ec-phone" maxlength="30"></div>
+            <div><label>Учётная запись сотрудника (кто может входить)</label>
+              <select id="ec-user"><option value="">— нет учётной записи —</option></select></div>
+          </div>
+          <button type="submit" class="primary" style="margin-top:14px">Добавить</button>
+          <div class="msg error" id="ec-error"></div>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Справочник сотрудников</h2>
+        <div class="toolbar">
+          <input id="es-search" placeholder="Поиск по ФИО, должности, email">
+          <select id="es-division"><option value="">Все подразделения</option></select>
+          <button id="es-refresh" class="primary" type="button">Обновить</button>
+        </div>
+        <div id="employeesList"></div>
+      </div>
+    </section>
+
+    <div class="msg ok" id="globalOk"></div>
+  </main>
+  <?!= include("gas-api"); ?><?!= include("common"); ?><?!= include("app"); ?>
+  <?!= include("admin-script"); ?>
+</body>
+</html>

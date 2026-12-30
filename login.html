@@ -1,0 +1,67 @@
+<script>
+  window.GCNT_WEB_APP_URL = '<?= webAppUrl ?>';
+</script>
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Система управления мероприятиями ГЦНТ</title>
+  <style>
+    :root {
+      --bg: #f2f4f8; --card: #ffffff; --text: #1c2733; --muted: #64707c;
+      --accent: #1a5c9e; --accent-dark: #134a80; --error: #a22525;
+      --border: #dfe3e8; --radius: 10px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; align-items: center;
+      justify-content: center; background: var(--bg); color: var(--text);
+      font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      padding: 16px;
+    }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 28px 24px; width: 100%;
+      max-width: 400px; box-shadow: 0 2px 10px rgba(20,40,60,.06);
+    }
+    .logo { display: block; width: 210px; margin: 0 auto 14px; }
+    h1 { font-size: 17px; text-align: center; margin: 0 0 20px; font-weight: 600; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 12px 0 4px; }
+    input[type="email"], input[type="password"] {
+      width: 100%; padding: 10px 12px; font-size: 15px;
+      border: 1px solid var(--border); border-radius: 8px; background: #fbfcfe;
+    }
+    button.primary {
+      width: 100%; margin-top: 20px; padding: 11px; font-size: 15px;
+      background: var(--accent); border: none; border-radius: 8px;
+      color: #fff; cursor: pointer; font-weight: 600;
+    }
+    .error {
+      display: none; margin-top: 14px; padding: 10px 12px; font-size: 13px;
+      background: #fdecec; color: var(--error); border-radius: 8px;
+      border: 1px solid #f2c6c6;
+    }
+    .error.show { display: block; }
+    .gcard { margin-top: 16px; padding: 12px; font-size: 13px; color: var(--muted);
+      border: 1px dashed var(--border); border-radius: 8px; }
+    @media (max-width: 420px) { .card { padding: 22px 18px; } }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="<?= logoDataUrl() ?>" alt="Логотип ГЦНТ">
+    <h1>Система управления мероприятиями ГЦНТ</h1>
+
+    <div class="gcard" id="googleStatus">Определяем ваш аккаунт Google…</div>
+
+    <button type="button" class="primary" id="continueBtn" style="display:none">
+      Продолжить в систему
+    </button>
+    <div class="error" id="errorBox" role="alert"></div>
+  </main>
+
+  <?!= include("gas-api"); ?><?!= include("auth"); ?>
+</body>
+</html>

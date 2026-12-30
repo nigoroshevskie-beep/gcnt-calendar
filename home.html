@@ -1,0 +1,85 @@
+<script>
+'use strict';
+/* Главная страница (этап 5.5): мероприятия текущего месяца и ближайшие. */
+(function () {
+  /* esc, statusClass — общие функции из common.html. */
+  function period(s, e) {
+    function d(v) { return new Date(v).toLocaleString('ru-RU',
+      { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+    return d(s) + ' — ' + d(e);
+  }
+  function card(e, click) {
+    var div = document.createElement('div');
+    div.className = 'ev-card';
+    div.style.borderLeft = '3px solid ' + divisionColor(e.division_id)[1];
+    div.innerHTML =
+      '<div class="t">' + esc(e.name) + ' <span class="badge ' +
+        statusClass(e.status) + '">' + esc(e.status) + '</span></div>' +
+      '<div class="m">' + esc(period(e.starts_at, e.ends_at)) + '</div>' +
+      '<div class="m">' + esc(e.division || '—') + ' · ответственность: ' +
+        esc(e.responsible_name || '—') + '</div>';
+    div.addEventListener('click', function () { click(e.id); });
+    return div;
+  }
+  function now() { return new Date(); }
+  function iso(d) { return d.toISOString(); }
+
+  function loadHome() {
+    var n = now();
+    var monthStart = new Date(n.getFullYear(), n.getMonth(), 1);
+    var monthEnd = new Date(n.getFullYear(), n.getMonth() + 1, 0, 23, 59, 59);
+    var upcomingEnd = new Date(n.getTime() + 30 * 86400000);
+
+    ['homeMonthList', 'homeUpcomingList'].forEach(function (id) {
+      document.getElementById(id).innerHTML = '<div class="empty">Загружаю…</div>';
+    });
+
+    // Загружаем весь месяц целиком (overlap: включая мероприятия,
+    // начавшиеся в конце прошлого месяца и продолжающиеся в этом).
+    Promise.all([
+      fetchAllEvents({ from: iso(monthStart), to: iso(monthEnd), overlap: true }),
+      fetchAllEvents({ from: iso(n), to: iso(upcomingEnd), overlap: true })
+    ]).then(function (res) {
+      var items = res[0].items;
+      var soonItems = res[1].items.slice(0, 8);
+      document.getElementById('homeMonthTitle').textContent =
+        'Мероприятия месяца: ' + n.toLocaleString('ru-RU',
+          { month: 'long', year: 'numeric' });
+
+      document.getElementById('homeCounts').innerHTML =
+        '<div class="c"><b>' + res[0].total +
+        '</b><br>мероприятий в текущем месяце</div>' +
+        '<div class="c"><b>' + res[1].total +
+        '</b><br>ближайших 30 дней</div>' +
+        '<div class="c"><b>' + items.length + '</b><br>показано текущий месяц</div>';
+
+      var box = document.getElementById('homeMonthList');
+      box.innerHTML = '';
+      if (!items.length) {
+        box.innerHTML = '<div class="empty">В текущем месяце мероприятий нет.</div>';
+      } else {
+        items.forEach(function (e) { box.appendChild(card(e, openCard)); });
+      }
+      var upBox = document.getElementById('homeUpcomingList');
+      upBox.innerHTML = '';
+      if (!soonItems.length) {
+        upBox.innerHTML = '<div class="empty">Ближайших мероприятий нет.</div>';
+      } else {
+        soonItems.forEach(function (e) { upBox.appendChild(card(e, openCard)); });
+      }
+    }).catch(function () {
+      ['homeMonthList', 'homeUpcomingList'].forEach(function (id) {
+        document.getElementById(id).innerHTML =
+          '<div class="empty">Не удалось загрузить мероприятия. ' +
+          'Проверьте соединение и обновите страницу.</div>';
+      });
+    });
+  }
+  function openCard(id) {
+    window.gcnt && window.gcnt.openEventCard && window.gcnt.openEventCard(id);
+  }
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', loadHome);
+  } else loadHome();
+})();
+</script>

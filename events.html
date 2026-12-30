@@ -1,0 +1,125 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Мероприятия — ГЦНТ</title>
+  <?!= styles(); ?>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-brand">
+      <img
+        src="<?= logoDataUrl() ?>"
+        alt="Государственный центр народного творчества Красноярского края"
+        class="app-logo"
+      >
+      <div class="app-brand-title">
+        <span>Календарь мероприятий</span>
+        <span>Государственный центр народного творчества Красноярского края</span>
+      </div>
+    </div>
+
+    <nav class="app-nav">
+      <a href="?p=index">Главная</a>
+      <a href="?p=calendar">Календарь</a>
+      <a href="?p=events">Мероприятия</a>
+      <a href="?p=reports" class="manager-only">Отчёты</a>
+      <a href="?p=journal" class="manager-only">Журнал</a>
+      <a id="adminLink" href="?p=admin" style="display:none">Администрирование</a>
+      <a id="settingsLink" href="?p=settings" style="display:none">Настройки</a>
+    </nav>
+
+    <div class="app-user">
+      <span id="userInfo"></span>
+      <button type="button" id="logoutBtn">Выйти</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="eventsListCard" class="card">
+      <h2>Мероприятия</h2>
+      <div class="toolbar">
+        <input id="ev-search" placeholder="Поиск по названию">
+        <select id="ev-division"><option value="">Все подразделения</option></select>
+        <select id="ev-category"><option value="">Все категории</option></select>
+        <select id="ev-status"><option value="">Все статусы</option>
+          <option>Черновик</option><option>Запланировано</option>
+          <option>В подготовке</option><option>Проведено</option>
+          <option>Перенесено</option><option>Отменено</option></select>
+        <input id="ev-datefrom" type="date" title="С даты">
+        <input id="ev-dateto" type="date" title="По дату">
+        <select id="ev-sortby">
+          <option value="starts_at">по дате начала</option>
+          <option value="name">по названию</option>
+          <option value="division">по подразделению</option>
+          <option value="status">по статусу</option>
+        </select>
+        <select id="ev-sortdir">
+          <option value="asc">сначала ранние</option>
+          <option value="desc">сначала поздние</option>
+        </select>
+        <button id="ev-refresh" class="primary" type="button">Обновить</button>
+        <button id="ev-add" class="primary" type="button" style="display:none">Добавить мероприятие</button>
+      </div>
+      <div id="eventsList"></div>
+      <div class="toolbar" style="margin-top:12px">
+        <button id="ev-prev" type="button">← Назад</button>
+        <span id="ev-page" style="font-size:13px;color:var(--muted)"></span>
+        <button id="ev-next" type="button">Вперёд →</button>
+      </div>
+    </div>
+
+    <div id="eventFormCard" class="card" hidden>
+      <h2 id="formTitle">Новое мероприятие</h2>
+      <form id="eventForm" class="inline" novalidate>
+        <div class="form-grid">
+          <div style="grid-column:1/-1"><label>Название *</label>
+            <input id="ef-name" maxlength="200" required></div>
+          <div><label>Тип</label><input id="ef-type" maxlength="80"></div>
+          <div><label>Категория *</label><select id="ef-category"></select></div>
+          <div><label>Подразделение *</label><select id="ef-division"></select></div>
+          <div><label>Площадка (текст)</label><input id="ef-venue" maxlength="150"></div>
+          <div><label>Формат</label><input id="ef-format" maxlength="80" placeholder="очный / онлайн"></div>
+          <div><label>Дата и время начала *</label>
+            <input id="ef-starts" type="datetime-local" required></div>
+          <div><label>Дата и время окончания *</label>
+            <input id="ef-ends" type="datetime-local" required></div>
+          <div><label>Ответственный *</label><select id="ef-responsible"></select></div>
+          <div><label>Статус</label>
+            <select id="ef-status">
+              <option>Черновик</option><option>Запланировано</option>
+              <option>В подготовке</option><option>Проведено</option>
+              <option>Перенесено</option><option>Отменено</option>
+            </select></div>
+          <div id="ef-reasonWrap" style="grid-column:1/-1;display:none">
+            <label>Причина внепланового включения *</label>
+            <input id="ef-reason" maxlength="500">
+          </div>
+          <div style="grid-column:1/-1"><label>Описание</label>
+            <textarea id="ef-description" rows="3" maxlength="2000"
+              style="width:100%;border:1px solid var(--border);border-radius:8px;padding:8px;font-size:14px"></textarea></div>
+          <div style="grid-column:1/-1"><label>Примечание</label>
+            <input id="ef-note" maxlength="1000"></div>
+          <div style="grid-column:1/-1"><label>Сотрудники</label>
+            <div id="ef-participants" class="toolbar"></div>
+            <select id="ef-add-user"><option value="">— добавить сотрудника —</option></select></div>
+        </div>
+        <input type="hidden" id="ef-id">
+        <input type="hidden" id="ef-version">
+        <button type="submit" class="primary" style="margin-top:16px" id="ef-save">Сохранить</button>
+        <button type="button" id="ef-cancel-btn" style="margin-left:8px">Закрыть</button>
+        <div class="msg error" id="ef-error"></div>
+        <div class="msg ok" id="ef-ok"></div>
+        <div class="temp-pass" id="ef-dup"></div>
+        <div class="temp-pass" id="ef-conflicts"></div>
+      </form>
+    </div>
+  </main>
+  <?!= include("gas-api"); ?><?!= include("common"); ?><?!= include("app"); ?>
+  <?!= include("cards"); ?>
+  <?!= include("events-script"); ?>
+</body>
+</html>
+

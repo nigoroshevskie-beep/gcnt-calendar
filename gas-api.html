@@ -1,0 +1,194 @@
+<script>
+/**
+ * ГЦНТ — gas-api.html
+ * Совместимость fetch() с google.script.run.apiCall().
+ */
+(function () {
+  'use strict';
+
+  if (typeof google === 'undefined' || !google.script ||
+      !google.script.run) {
+    return;
+  }
+
+  function parseApi(url) {
+    var value = String(url);
+    var match = /^\/api\/([^?]*)/.exec(value);
+
+    if (!match) return null;
+
+    var query = {};
+    var queryIndex = value.indexOf('?');
+
+    if (queryIndex !== -1) {
+      var search = value.slice(queryIndex + 1);
+
+      search.split('&').forEach(function (pair) {
+        if (!pair) return;
+
+        var parts = pair.split('=');
+        var key = decodeURIComponent(parts[0] || '');
+        var val = decodeURIComponent(parts.slice(1).join('=') || '');
+
+        if (key) query[key] = val;
+      });
+    }
+
+    return {
+      path: '/api/' + match[1],
+      query: query
+    };
+  }
+
+  function responseFor(data) {
+    var status = 200;
+    var payload = data;
+
+    if (data && typeof data === 'object' &&
+        data.__status !== undefined) {
+      status = Number(data.__status) || 200;
+      payload = {};
+
+      Object.keys(data).forEach(function (key) {
+        if (key !== '__status') payload[key] = data[key];
+      });
+    }
+
+    var text = typeof payload === 'string'
+      ? payload
+      : JSON.stringify(payload);
+
+    return {
+      ok: status >= 200 && status < 300,
+      status: status,
+      headers: {
+        get: function () { return null; }
+      },
+      json: function () {
+        try {
+          return Promise.resolve(
+            typeof payload === 'string' ? JSON.parse(text) : payload
+          );
+        } catch (e) {
+          return Promise.reject(e);
+        }
+      },
+      text: function () {
+        return Promise.resolve(text);
+      },
+      bodyUsed: false
+    };
+  }
+
+  function emptyResponse() {
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: function () { return null; } },
+      json: function () { return Promise.resolve({}); },
+      text: function () { return Promise.resolve(''); },
+      bodyUsed: false
+    };
+  }
+
+  window.fetch = function (url, opts) {
+    opts = opts || {};
+
+    var urlString = String(url);
+
+    // Страницы GAS открываются через doGet(), а не через fetch().
+    if (/^\/(index|calendar|events|reports|journal|settings|login|admin)(?:[/?#]|$)/.test(urlString)) {
+      return Promise.resolve(emptyResponse());
+    }
+
+    var api = parseApi(urlString);
+
+    // Не API-ресурс: сохраняем совместимость старых страниц.
+    if (!api) {
+      return Promise.resolve(emptyResponse());
+    }
+
+    var payload = {
+      method: String(opts.method || 'GET').toUpperCase(),
+      path: api.path,
+      query: api.query,
+      body: null
+    };
+
+    if (opts.body) {
+      if (typeof opts.body === 'string') {
+        try {
+          payload.body = JSON.parse(opts.body);
+        } catch (e) {
+          return Promise.resolve(responseFor({
+            __status: 400,
+            ok: false,
+            error: 'Некорректный формат JSON.'
+          }));
+        }
+      } else {
+        payload.body = opts.body;
+      }
+    }
+
+    return new Promise(function (resolve) {
+      google.script.run
+        .withSuccessHandler(function (data) {
+          // CSV-выгрузка.
+          if (payload.path === '/api/reports/events.csv' &&
+              data && data.__csv !== undefined) {
+            var content = String(data.__csv);
+            var blob = new Blob(
+              ['\uFEFF', content],
+              { type: 'text/csv;charset=utf-8' }
+            );
+
+            var objectUrl = URL.createObjectURL(blob);
+            var link = document.createElement('a');
+
+            link.href = objectUrl;
+            link.download = 'gcnt-events.csv';
+
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+
+            setTimeout(function () {
+              URL.revokeObjectURL(objectUrl);
+            }, 1000);
+
+            resolve({
+              ok: true,
+              status: 200,
+              headers: {
+                get: function () {
+                  return 'text/csv; charset=utf-8';
+                }
+              },
+              json: function () {
+                return Promise.resolve({});
+              },
+              text: function () {
+                return Promise.resolve(content);
+              }
+            });
+
+            return;
+          }
+
+          resolve(responseFor(data));
+        })
+        .withFailureHandler(function (error) {
+          resolve(responseFor({
+            __status: 500,
+            ok: false,
+            error: error && error.message
+              ? error.message
+              : 'Внутренняя ошибка сервера.'
+          }));
+        })
+        .apiCall(payload);
+    });
+  };
+})();
+</script>

@@ -1,0 +1,48 @@
+<script>
+'use strict';
+(function () {
+  var statusBox = document.getElementById('googleStatus');
+  var errorBox = document.getElementById('errorBox');
+  var continueBtn = document.getElementById('continueBtn');
+
+  function showError(msg) {
+    errorBox.textContent = msg;
+    errorBox.classList.add('show');
+  }
+
+  fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (r) {
+    return r.json().then(function (body) {
+      return { status: r.status, body: body };
+    });
+  }).then(function (r) {
+    if (r.status === 200) {
+      var me = r.body.user;
+      statusBox.innerHTML =
+        'Вы вошли как: <b>' +
+        String(me.fullName || me.email).replace(/&/g,'&amp;').replace(/</g,'&lt;') +
+        '</b><br>Роль: ' + String(me.role).replace(/</g,'&lt;') +
+        '.<br><small>Вход выполняется через аккаунт Google — пароль не нужен.</small>';
+      continueBtn.style.display = 'block';
+      continueBtn.addEventListener('click', function () {
+        window.top.location.href =
+  window.GCNT_WEB_APP_URL + '?p=index';
+      });
+      return;
+    }
+    if (r.body && r.body.notRegistered) {
+      statusBox.innerHTML =
+        'Аккаунт: <b>' +
+        String(r.body.error.match(/(Учётная запись[^\u0000]*)/i) ?
+          'Google-аккаунт определён' : '—') + '</b>' +
+        '<br><small>Ваша учётная запись не зарегистрирована в системе.</small>';
+      showError(r.body.error ||
+        'Учётная запись не зарегистрирована. Обратитесь к администратору.');
+      return;
+    }
+    showError((r.body && r.body.error) || 'Вход не выполнен. Проверьте доступ к идентификации.');
+  }).catch(function () {
+    showError('Сервис недоступен. Попробуйте позже.');
+  });
+})();
+</script>
+

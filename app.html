@@ -1,0 +1,82 @@
+<script>
+'use strict';
+/* Шапка: показывает, кто вошёл, и управляет меню.
+   Подключается ко всем страницам. */
+function goToLogin() {
+  window.top.location.href = window.GCNT_WEB_APP_URL + '?p=login';
+}
+
+(function () {
+  function goToLoginPage() {
+    if (window.GCNT_WEB_APP_URL) goToLogin();
+    else location.href = '?p=login';
+  }
+
+  function showUser(state) {
+    var info = document.getElementById('userInfo');
+    if (info) info.textContent = (state.fullName || state.email) + ' · ' + state.role;
+
+    var managerOnly = state.role === 'Администратор' || state.role === 'Руководитель';
+    document.querySelectorAll('.manager-only').forEach(function (a) {
+      a.style.display = managerOnly ? 'inline-flex' : 'none';
+    });
+
+    if (state.role === 'Администратор') {
+      var adminLink = document.getElementById('adminLink');
+      if (adminLink) adminLink.style.display = 'inline-flex';
+      var settingsLink = document.getElementById('settingsLink');
+      if (settingsLink) settingsLink.style.display = 'inline-flex';
+    }
+  }
+
+  /* Подсвечивает пункт меню текущего раздела. */
+  function markActiveLink() {
+    var page = new URLSearchParams(location.search).get('p') || 'index';
+    document.querySelectorAll('.app-nav a').forEach(function (a) {
+      var href = a.getAttribute('href') || '';
+      if (href.indexOf('?p=') === 0 && href.slice(3) === page) {
+        a.classList.add('active');
+      }
+    });
+  }
+  markActiveLink();
+
+  /* Значки разделов — тематика культуры и искусства (нарисованы линиями). */
+  function ico(paths) {
+    return '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
+      'stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+  }
+  var SECTION_ICONS = {
+    index: ico('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3L19 19M5 19l1.7-1.7M17.3 6.7L19 5"/>'),
+    calendar: ico('<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 9.5h17M8 2.8v4M16 2.8v4"/>'),
+    events: ico('<path d="M12 3a9 9 0 1 0 0 18c1.5 0 2.2-.8 2.2-1.7 0-1.4-1.7-1.7-1.7-3 0-.9.8-1.4 1.9-1.4H17a4 4 0 0 0 4-4c0-4.4-4-7.9-9-7.9z"/><circle cx="7.6" cy="10.6" r="1"/><circle cx="12" cy="7.4" r="1"/><circle cx="16.4" cy="10.6" r="1"/>'),
+    reports: ico('<path d="M3 20.5h18"/><path d="M6 20.5v-6M11.5 20.5V5M17 20.5v-9"/>'),
+    journal: ico('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"/>'),
+    admin: ico('<circle cx="8" cy="15.5" r="4"/><path d="M10.9 12.6L20 3.5M17 6.5l2.6 2.6M14.5 9l2 2"/>'),
+    settings: ico('<path d="M4 7h8.5M17.5 7H20M4 12h3.5M12.5 12H20M4 17h7.5M16.5 17H20"/><circle cx="15" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="14" cy="17" r="2"/>')
+  };
+  document.querySelectorAll('.app-nav a').forEach(function (a) {
+    var m = /^\?p=(\w+)$/.exec(a.getAttribute('href') || '');
+    if (m && SECTION_ICONS[m[1]]) a.insertAdjacentHTML('afterbegin', SECTION_ICONS[m[1]]);
+  });
+
+  fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (res) {
+    if (res.status !== 200) { goToLoginPage(); return null; }
+    return res.json();
+  }).then(function (body) {
+    if (!body) return;
+    showUser(body.user || {});
+  }).catch(goToLoginPage);
+
+  var logoutBtn = document.getElementById('logoutBtn');
+  if (logoutBtn) logoutBtn.addEventListener('click', function () {
+    fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-CSRF-Token': csrfToken() },
+    }).then(function () { goToLoginPage(); })
+      .catch(function () { goToLoginPage(); });
+  });
+})();
+</script>

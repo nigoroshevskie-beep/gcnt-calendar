@@ -1,0 +1,451 @@
+<script>
+
+'use strict';
+/* Раздел «Мероприятия» (этап 5.4: список, фильтры, карточка, форма). */
+(function () {
+  var me = null;
+  var page = 1;
+  var editingId = null;
+  var participants = [];
+
+  /* esc, fmt, csrfToken — общие функции из common.html. */
+  function show(id, on) { document.getElementById(id).hidden = !on; }
+  function err(id, text) {
+    var box = document.getElementById(id);
+    box.textContent = text; box.classList.add('show');
+  }
+  function clearMsgs() {
+    ['ef-error', 'ef-ok', 'ef-dup', 'ef-conflicts'].forEach(function (id) {
+      document.getElementById(id).classList.remove('show');
+    });
+  }
+  function api(method, url, body) {
+    return fetch(url, {
+      method: method, credentials: 'same-origin',
+      headers: Object.assign({ 'X-CSRF-Token': csrfToken() },
+        body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        return { status: res.status, headers: res.headers, data: data };
+      });
+    });
+  }
+
+  /* ---------- Загрузка справочников ---------- */
+  function fillSelect(url, selId, key, optEmpty) {
+    return api('GET', url).then(function (r) {
+      if (r.status !== 200) return [];
+      var sel = document.getElementById(selId);
+      var keep = sel.value;
+      sel.innerHTML = '';
+      if (optEmpty) {
+        var o = document.createElement('option');
+        o.value = ''; o.textContent = optEmpty; sel.appendChild(o);
+      }
+      r.data[key] && r.data[key].forEach(function (item) {
+        var o = document.createElement('option');
+        o.value = item.id; o.textContent = item.name || item.value || item.fullName;
+        sel.appendChild(o);
+      });
+      sel.value = keep;
+      return r.data[key] || [];
+    });
+  }
+  function loadUsersForForm() {
+    api('GET', '/api/admin/users').then(function (r) {
+      var sel = document.getElementById('ef-responsible');
+      var add = document.getElementById('ef-add-user');
+      var list = (r.data && r.data.users || []).filter(function (u) {
+        return u.status === 'Активен';
+      });
+      sel.innerHTML = ''; add.innerHTML = '<option value="">— добавить сотрудника —</option>';
+      sel.appendChild(Object.assign(document.createElement('option'),
+        { value: '', textContent: '— выберите —' }));
+      list.forEach(function (u) {
+        sel.appendChild(Object.assign(document.createElement('option'),
+          { value: u.id, textContent: u.fullName + ' (' + u.email + ')' }));
+        add.appendChild(Object.assign(document.createElement('option'),
+          { value: u.id, textContent: u.fullName + ' (' + u.email + ')' }));
+      });
+    });
+  }
+  function loadCatalogs() {
+    fillSelect('/api/admin/divisions', 'ev-division', 'divisions', 'Все подразделения');
+    fillSelect('/api/admin/divisions', 'ef-division', 'divisions', '');
+    api('GET', '/api/admin/users').then(function (r) {
+      // категории — из справочника directory_items:
+      return api('GET', '/api/directory/Категория мероприятия').catch(function () {
+        return { status: 404, data: { values: [] } };
+      });
+    }).then(function (r) {
+      // Категории нужны в двух списках: на форме и в фильтре над таблицей.
+      // Раньше наполнялась только форма — фильтр оставался пустым.
+      var values = (r && r.data && r.data.values || []).map(function (v) { return v.value; });
+      var formSel = document.getElementById('ef-category');
+      formSel.innerHTML = '';
+      var o = document.createElement('option');
+      o.value = ''; o.textContent = '— выберите категорию —'; formSel.appendChild(o);
+      var filterSel = document.getElementById('ev-category');
+      filterSel.innerHTML = '';
+      var of = document.createElement('option');
+      of.value = ''; of.textContent = 'Все категории'; filterSel.appendChild(of);
+      values.forEach(function (value) {
+        formSel.appendChild(new Option(value, value));
+        filterSel.appendChild(new Option(value, value));
+      });
+    });
+    loadUsersForForm();
+  }
+
+  /* ---------- Список ---------- */
+  function loadList() {
+    var q = new URLSearchParams({
+      page: String(page), limit: '20',
+      search: document.getElementById('ev-search').value,
+      divisionId: document.getElementById('ev-division').value,
+      category: document.getElementById('ev-category').value,
+      status: document.getElementById('ev-status').value,
+      dateFrom: document.getElementById('ev-datefrom').value,
+      dateTo: document.getElementById('ev-dateto').value,
+      sortBy: document.getElementById('ev-sortby').value,
+      sortDir: document.getElementById('ev-sortdir').value,
+    });
+    document.getElementById('eventsList').innerHTML = '<div class="empty">Загружаю…</div>';
+    api('GET', '/api/events?' + q.toString()).then(function (r) {
+      if (r.status !== 200) {
+        document.getElementById('eventsList').innerHTML =
+          '<div class="empty">Не удалось получить список мероприятий: ' +
+          esc((r.data && r.data.error) || 'Ошибка') + '</div>';
+        return;
+      }
+      var box = document.getElementById('eventsList');
+      var items = r.data.items || [];
+      if (!items.length) {
+        box.innerHTML = '<div class="empty">Мероприятий не найдено.</div>';
+        return;
+      }
+      var rows = items.map(function (e) {
+        var st = statusClass(e.status);
+        return '<tr data-id="' + esc(e.id) + '">' +
+          '<td><a href="#" class="ev-name" data-id="' + esc(e.id) + '">' + esc(e.name) + '</a></td>' +
+          '<td>' + esc(e.division || '—') + '<br><small>' + esc(e.category) + '</small></td>' +
+          '<td>' + fmt(e.starts_at) + '<br><small>до ' + fmt(e.ends_at) + '</small></td>' +
+          '<td>' + esc(e.responsible_name || '—') + '</td>' +
+          '<td><span class="badge ' + st + '">' + esc(e.status) + '</span></td>' +
+          '</tr>';
+      }).join('');
+      box.innerHTML = '<table><thead><tr><th>Название</th><th>Подразделение</th>' +
+        '<th>Период</th><th>Ответственный</th><th>Статус</th></tr></thead><tbody>' +
+        rows + '</tbody></table>';
+      box.querySelectorAll('.ev-name').forEach(function (a) {
+        a.addEventListener('click', function (ev) {
+          ev.preventDefault(); openCard(a.getAttribute('data-id'));
+        });
+      });
+      document.getElementById('ev-page').textContent =
+        'Страница ' + r.data.page + ' из ' + Math.max(1, Math.ceil(r.data.total / r.data.limit));
+      document.getElementById('ev-prev').disabled = page <= 1;
+      document.getElementById('ev-next').disabled =
+        page >= Math.ceil(r.data.total / r.data.limit);
+    }).catch(function () {
+      document.getElementById('eventsList').innerHTML =
+        '<div class="empty">Сервис недоступен. Проверьте соединение и нажмите «Обновить».</div>';
+    });
+  }
+
+  /* ---------- Карточка ---------- */
+  /* ---------- Карточка (всплывающее окно, см. cards.html) ---------- */
+  function canEdit() {
+    return me && (me.role === 'Администратор' || me.role === 'Руководитель');
+  }
+  function openCard(id) {
+    window.gcnt.showEventModal(id, function (e, title, body, actions) {
+      title.innerHTML = esc(e.name) + ' <span class="badge ' + statusClass(e.status) + '">' +
+        esc(e.status) + '</span>';
+      var parts = (e.participants || []).map(function (p) {
+        var del = canEdit()
+          ? ' <button type="button" class="rm-part" data-user="' + esc(p.user_id) + '">✕</button>' : '';
+        return '<li>' + esc(p.full_name) + ' <small>(' + esc(p.role) + ')</small>' + del + '</li>';
+      }).join('');
+      var venue = e.venue_name || e.venue;
+      var rows =
+        '<tr><th>Подразделение</th><td>' + esc(e.division_name || e.division || '—') + '</td></tr>' +
+        '<tr><th>Категория</th><td>' + esc(e.category) + (e.unplanned_reason ? '<br><small>Причина: ' + esc(e.unplanned_reason) + '</small>' : '') + '</td></tr>' +
+        '<tr><th>Период</th><td>' + fmt(e.starts_at) + ' — ' + fmt(e.ends_at) +
+          (e.format ? ' <small>(' + esc(e.format) + ')</small>' : '') + '</td></tr>' +
+        '<tr><th>Ответственный</th><td>' + esc(e.responsible_name || '—') + '</td></tr>';
+      if (venue) rows += '<tr><th>Место</th><td>' + esc(venue) + '</td></tr>';
+      if (parts) rows += '<tr><th>Сотрудники</th><td><ul>' + parts + '</ul></td></tr>';
+      if (e.description) rows += '<tr><th>Описание</th><td>' + esc(e.description) + '</td></tr>';
+      if (e.note) rows += '<tr><th>Примечание</th><td>' + esc(e.note) + '</td></tr>';
+      body.innerHTML = '<table><tbody>' + rows + '</tbody></table>';
+      var buttons = [];
+      if (canEdit()) {
+        buttons.push('<button type="button" data-act="edit" data-id="' + esc(e.id) +
+          '" class="primary">Редактировать</button>');
+        if (e.status !== 'Отменено') {
+          buttons.push('<button type="button" data-act="cancel" data-id="' + esc(e.id) +
+            '">Отменить мероприятие</button>');
+        }
+      }
+      if (me && me.role === 'Администратор') {
+        buttons.push('<button type="button" data-act="delete" data-id="' + esc(e.id) +
+          '">Удалить (мягко)</button>');
+      }
+      buttons.push('<button type="button" data-act="close" class="modal-close-btn">Закрыть</button>');
+      actions.innerHTML = buttons.join('');
+      actions.querySelectorAll('button[data-act]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id2 = b.getAttribute('data-id');
+          var act = b.getAttribute('data-act');
+          if (act === 'close') { window.gcntCloseEventCard(); return; }
+          if (act === 'edit') {
+            window.gcntCloseEventCard();
+            openForm(id2);
+            return;
+          }
+          if (act === 'cancel') {
+            if (window.confirm('Отменить мероприятие?')) {
+              api('POST', '/api/events/' + encodeURIComponent(id2) + '/cancel',
+                { version: e.version }).then(function (r2) {
+                  if (r2.status === 200) { loadList(); openCard(id2); }
+                  else window.alert((r2.data && r2.data.error) || 'Ошибка');
+                });
+            }
+          }
+          if (act === 'delete') {
+            if (window.confirm('Мягко удалить мероприятие? Список его не покажет.')) {
+              api('DELETE', '/api/events/' + encodeURIComponent(id2)).then(function (r2) {
+                if (r2.status === 200) { window.gcntCloseEventCard(); loadList(); }
+                else window.alert((r2.data && r2.data.error) || 'Ошибка');
+              });
+            }
+          }
+        });
+      });
+      body.querySelectorAll('.rm-part').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          if (!window.confirm('Исключить сотрудника?')) return;
+          api('DELETE', '/api/events/' + encodeURIComponent(id) + '/participants/' +
+            encodeURIComponent(btn.getAttribute('data-user')))
+            .then(function (r2) {
+              if (r2.status === 200) openCard(id);
+              else window.alert((r2.data && r2.data.error) || 'Ошибка');
+            });
+        });
+      });
+    });
+  }
+
+  /* ---------- Форма ---------- */
+  function openForm(id) {
+    clearMsgs();
+    show('eventsListCard', false); show('eventFormCard', true);
+    editingId = id || null;
+    participants = [];
+    document.getElementById('formTitle').textContent = id ? 'Редактирование' : 'Новое мероприятие';
+    document.getElementById('ef-save').disabled = false;
+    if (id) {
+      api('GET', '/api/events/' + encodeURIComponent(id)).then(function (r) {
+        var e = r.data.event;
+        document.getElementById('ef-id').value = e.id;
+        document.getElementById('ef-version').value = e.version;
+        document.getElementById('ef-name').value = e.name;
+        document.getElementById('ef-type').value = e.type || '';
+        document.getElementById('ef-category').value = e.category;
+        document.getElementById('ef-division').value = e.division_id || '';
+        document.getElementById('ef-venue').value = e.venue || '';
+        document.getElementById('ef-format').value = e.format || '';
+        document.getElementById('ef-starts').value = toLocalInput(e.starts_at);
+        document.getElementById('ef-ends').value = toLocalInput(e.ends_at);
+        document.getElementById('ef-responsible').value = e.responsible_user_id || '';
+        document.getElementById('ef-status').value = e.status;
+        document.getElementById('ef-reason').value = e.unplanned_reason || '';
+        document.getElementById('ef-description').value = e.description || '';
+        document.getElementById('ef-note').value = e.note || '';
+        participants = (e.participants || []).map(function (p) { return p.user_id; });
+        renderParticipants();
+      });
+    } else {
+      ['ef-id', 'ef-version', 'ef-name', 'ef-type', 'ef-format',
+        'ef-starts', 'ef-ends', 'ef-reason', 'ef-description', 'ef-note']
+        .forEach(function (fid) { document.getElementById(fid).value = ''; });
+      document.getElementById('ef-status').value = 'Черновик';
+      renderParticipants();
+    }
+  }
+  function toLocalInput(v) {
+    if (!v) return '';
+    var d = new Date(v);
+    var pad = function (x) { return ('0' + x).slice(-2); };
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+      'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function renderParticipants() {
+    var box = document.getElementById('ef-participants');
+    if (!participants.length) {
+      box.innerHTML = '<span class="empty">Сотрудники не добавлены.</span>';
+      return;
+    }
+    api('GET', '/api/admin/users').then(function (r) {
+      var map = {};
+      (r.data && r.data.users || []).forEach(function (u) { map[u.id] = u; });
+      box.innerHTML = participants.map(function (pid) {
+        var u = map[pid] || {};
+        return '<span class="badge ok">' + esc(u.fullName || pid) +
+          ' <button type="button" data-remove="' + esc(pid) + '" ' +
+          'style="border:none;background:none;cursor:pointer">✕</button></span>';
+      }).join(' ');
+      box.querySelectorAll('button[data-remove]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          participants = participants.filter(function (p) { return p !== b.getAttribute('data-remove'); });
+          renderParticipants();
+        });
+      });
+    });
+  }
+  document.getElementById('ef-add-user').addEventListener('change', function (e) {
+    if (!e.target.value) return;
+    if (participants.indexOf(e.target.value) === -1) participants.push(e.target.value);
+    e.target.value = '';
+    renderParticipants();
+  });
+
+  document.getElementById('ef-cancel-btn').addEventListener('click', function () {
+    show('eventFormCard', false); show('eventsListCard', true); loadList();
+  });
+
+  document.getElementById('eventForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    clearMsgs();
+    var btn = document.getElementById('ef-save');
+    btn.disabled = true; // защита от повторной отправки
+    var body = {
+      name: document.getElementById('ef-name').value,
+      type: document.getElementById('ef-type').value,
+      category: document.getElementById('ef-category').value,
+      divisionId: document.getElementById('ef-division').value,
+      venue: document.getElementById('ef-venue').value || '',
+      format: document.getElementById('ef-format').value,
+      startsAt: document.getElementById('ef-starts').value,
+      endsAt: document.getElementById('ef-ends').value,
+      responsibleUserId: document.getElementById('ef-responsible').value,
+      status: document.getElementById('ef-status').value,
+      unplannedReason: document.getElementById('ef-reason').value,
+      description: document.getElementById('ef-description').value,
+      note: document.getElementById('ef-note').value,
+      participants: participants,
+      version: document.getElementById('ef-version').value,
+    };
+    var url = editingId ? '/api/events/' + encodeURIComponent(editingId) : '/api/events';
+    var method = editingId ? 'PUT' : 'POST';
+    api(method, url, body).then(function (r) {
+      btn.disabled = false;
+      if (r.status === 200 || r.status === 201) {
+        document.getElementById('ef-ok').textContent = 'Успешно сохранено.';
+        document.getElementById('ef-ok').classList.add('show');
+        if (r.data.version) document.getElementById('ef-version').value = r.data.version;
+        page = 1;
+        loadList();
+        setTimeout(function () { show('eventFormCard', false); show('eventsListCard', true); }, 700);
+        return;
+      }
+      // Дубликат: предупреждение с возможностью подтвердить создание.
+      if (r.status === 409 && r.data.duplicates) {
+        document.getElementById('ef-dup').innerHTML =
+          'Похожее мероприятие уже есть (совпадают название и дата начала):<br>' +
+          r.data.duplicates.map(function (d) {
+            return '• ' + esc(d.name) + ' — ' + fmt(d.starts_at);
+          }).join('<br>') +
+          '<br><button type="button" class="primary" id="confirmDup" ' +
+          'style="margin-top:8px">Всё равно сохранить</button>';
+        document.getElementById('ef-dup').classList.add('show');
+        document.getElementById('confirmDup').addEventListener('click', function () {
+          body.confirmDuplicate = true;
+          btn.disabled = false;
+          // Повторная отправка от пользователя — один раз повторяем вызов:
+          api(method, url, body).then(function (r2) {
+            btn.disabled = true;
+            if (r2.status === 200 || r2.status === 201) {
+              document.getElementById('ef-ok').textContent = 'Успешно сохранено.';
+              document.getElementById('ef-ok').classList.add('show');
+              loadList();
+              setTimeout(function () { show('eventFormCard', false); show('eventsListCard', true); }, 700);
+            } else err('ef-error', (r2.data && r2.data.error) || 'Ошибка');
+          });
+        });
+        return;
+      }
+      // Занятость: конфликт без возможности переопределения.
+      if (r.status === 409 && r.data.conflicts) {
+        document.getElementById('ef-conflicts').innerHTML =
+          'Занятость сотрудников на этот период:<br>' +
+          r.data.conflicts.map(function (c) {
+            return '• ' + esc(c.name) + ' — ' + fmt(c.starts_at) + '…' + fmt(c.ends_at) +
+              ' (' + esc(c.status) + ')';
+          }).join('<br>') +
+          '<br><small>Измените состав сотрудников или период мероприятия.</small>';
+        document.getElementById('ef-conflicts').classList.add('show');
+        return;
+      }
+      err('ef-error', (r.data && r.data.error) || 'Не удалось сохранить.');
+    }).catch(function () {
+      btn.disabled = false;
+      err('ef-error', 'Сервис недоступен.');
+    });
+  });
+
+  /* ---------- Инициализация ---------- */
+  fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (r) {
+    if (r.status !== 200) { location.href = '?p=login'; return null; }
+    return r.json();
+  }).then(function (body) {
+    if (!body) return;
+    me = body.user;
+    document.getElementById('userInfo').textContent =
+      (me.fullName || me.email) + ' · ' + me.role;
+    if (me.role === 'Администратор') {
+      document.getElementById('adminLink').style.display = 'inline-flex';
+    }
+    var addBtn = document.getElementById('ev-add');
+    if (canEdit()) {
+      addBtn.style.display = 'inline-block';
+      addBtn.addEventListener('click', function () { openForm(null); });
+    }
+    loadCatalogs();
+    loadList();
+  });
+
+  /* Подписи порядка сортировки меняются вместе с полем сортировки,
+     чтобы не показывать малопонятные «воз»/«уб». */
+  function updateSortDirLabels() {
+    var labels = {
+      starts_at: ['сначала ранние', 'сначала поздние'],
+      name: ['от А до Я', 'от Я до А'],
+      division: ['по алфавиту', 'в обратном порядке'],
+      status: ['по алфавиту', 'в обратном порядке'],
+    }[document.getElementById('ev-sortby').value] ||
+      ['по порядку', 'в обратном порядке'];
+    var dir = document.getElementById('ev-sortdir');
+    dir.options[0].textContent = labels[0];
+    dir.options[1].textContent = labels[1];
+  }
+  document.getElementById('ev-sortby').addEventListener('change', updateSortDirLabels);
+  updateSortDirLabels();
+
+  ['ev-search', 'ev-division', 'ev-category', 'ev-status', 'ev-datefrom',
+    'ev-dateto', 'ev-sortby', 'ev-sortdir'].forEach(function (id) {
+    document.getElementById(id).addEventListener('change', function () { page = 1; loadList(); });
+  });
+  document.getElementById('ev-search').addEventListener('input', function () { page = 1; loadList(); });
+  document.getElementById('ev-refresh').addEventListener('click', function () { page = 1; loadList(); });
+  document.getElementById('ev-prev').addEventListener('click', function () {
+    if (page > 1) { page--; loadList(); }
+  });
+  document.getElementById('ev-next').addEventListener('click', function () {
+    page++; loadList();
+  });
+})();
+
+</script>

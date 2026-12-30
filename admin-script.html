@@ -1,0 +1,518 @@
+<script>
+'use strict';
+/* Администрирование (этап 5.3/5.6, GAS-копия): хелперы + разделы. */
+(function () {
+  /* ---------- Хелперы ---------- */
+  /* esc, csrfToken — общие функции из common.html. */
+  function globalOk(text) {
+    var box = document.getElementById('globalOk');
+    box.textContent = text; box.classList.add('show');
+    setTimeout(function () { box.classList.remove('show'); }, 6000);
+  }
+  function showError(id, text) {
+    var box = document.getElementById(id);
+    box.textContent = text; box.classList.add('show');
+    setTimeout(function () { box.classList.remove('show'); }, 6000);
+  }
+  function promptValue(text, current) {
+    var value = window.prompt(text, current || '');
+    return value === null ? null : value.trim();
+  }
+  function api(method, url, body) {
+    return fetch(url, {
+      method: method, credentials: 'same-origin',
+      headers: Object.assign(
+        { 'X-CSRF-Token': csrfToken() },
+        body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    }).then(function (res) {
+      return res.json().then(function (data) {
+        return { status: res.status, data: data };
+      });
+    });
+  }
+
+  var divisionsCache = [];
+  var usersCache = [];
+  var employeesCache = [];
+  var currentTab = 'users';
+  function showTab(name) {
+    currentTab = name;
+    document.querySelectorAll('.tab-page').forEach(function (s) { s.hidden = true; });
+    document.getElementById('tab-' + name).hidden = false;
+    document.querySelectorAll('.tabs button').forEach(function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === name);
+    });
+    if (name === 'users') loadUsers();
+    if (name === 'divisions') { loadDivisions(); fillDivisionSelects(); }
+    if (name === 'employees') { loadEmployees(); fillDivisionSelects(); fillUserSelect(); }
+  }
+
+  /* Меню «Учётная запись сотрудника»: выбрать человека из списка,
+     а не вводить его ID вручную. */
+  function fillUserSelect() {
+    api('GET', '/api/admin/users').then(function (r) {
+      if (r.status !== 200) return;
+      var sel = document.getElementById('ec-user');
+      if (!sel) return;
+      var keep = sel.value;
+      sel.innerHTML = '<option value="">— нет учётной записи —</option>';
+      (r.data.users || []).filter(function (u) { return u.status === 'Активен'; })
+        .forEach(function (u) {
+          var o = document.createElement('option');
+          o.value = u.id;
+          o.textContent = u.fullName + ' (' + u.email + ')';
+          sel.appendChild(o);
+        });
+      sel.value = keep;
+    });
+  }
+
+  function fillDivisionSelects() {
+    api('GET', '/api/admin/divisions').then(function (r) {
+      if (r.status === 200) {
+        divisionsCache = (r.data.divisions || []).filter(function (d) { return d.is_active; });
+        [['uc-division', '— не выбрано —'], ['ec-division', '— не выбрано —'],
+          ['es-division', 'Все подразделения']].forEach(function (pair) {
+          var sel = document.getElementById(pair[0]);
+          if (!sel) return;
+          var keep = sel.value;
+          sel.innerHTML = '';
+          if (pair[1]) {
+            var opt = document.createElement('option');
+            opt.value = ''; opt.textContent = pair[1]; sel.appendChild(opt);
+          }
+          divisionsCache.forEach(function (d) {
+            var o = document.createElement('option');
+            o.value = d.id;
+            o.textContent = d.name + (d.is_active ? '' : ' (неактивно)');
+            sel.appendChild(o);
+          });
+          sel.value = keep;
+        });
+      }
+    });
+  }
+
+  /* ---------- Всплывающее окно редактирования ----------
+     Вместо цепочки системных окон «prompt» с вводом номеров. */
+  var modalSaver = null;
+  function escAttr(s) { return esc(String(s == null ? '' : s)).replace(/"/g, '&quot;'); }
+  function openAdminModal(title, fieldsHtml, saver) {
+    var overlay = document.getElementById('adminModal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'adminModal';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.style.cssText = 'position:fixed;left:0;right:0;top:0;bottom:0;display:none;' +
+        'align-items:flex-start;justify-content:center;background:rgba(42,38,32,.45);' +
+        'padding:24px 16px;overflow-y:auto;z-index:1000';
+      var box = document.createElement('div');
+      box.className = 'card';
+      box.style.cssText = 'max-width:520px;width:100%;position:relative;margin:0;' +
+        'padding:24px 26px 22px;border-radius:12px;box-shadow:0 18px 45px rgba(0,0,0,.28)';
+      var mclose = document.createElement('button');
+      mclose.type = 'button';
+      mclose.setAttribute('aria-label', 'Закрыть');
+      mclose.textContent = '✕';
+      mclose.style.cssText = 'position:absolute;top:12px;right:12px;border:1px solid var(--border);' +
+        'background:#fff;border-radius:8px;width:34px;height:34px;cursor:pointer;font-size:15px';
+      mclose.addEventListener('click', closeAdminModal);
+      var inner = document.createElement('div');
+      inner.innerHTML = '<h2 id="adminModalTitle" style="margin-top:0"></h2>' +
+        '<div id="adminModalFields" class="inline"></div>' +
+        '<div class="row-actions" id="adminModalActions" style="margin-top:14px"></div>';
+      box.appendChild(mclose);
+      box.appendChild(inner);
+      overlay.appendChild(box);
+      document.body.appendChild(overlay);
+      overlay.addEventListener('click', function (e) { if (e.target === overlay) closeAdminModal(); });
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && overlay.style.display === 'flex') closeAdminModal();
+      });
+    }
+    modalSaver = saver;
+    document.getElementById('adminModalTitle').textContent = title;
+    document.getElementById('adminModalFields').innerHTML = fieldsHtml;
+    document.getElementById('adminModalActions').innerHTML =
+      '<button type="button" id="adminModalSave" class="primary">Сохранить</button>' +
+      '<button type="button" id="adminModalCancel" style="margin-left:8px">Отмена</button>';
+    overlay.style.display = 'flex';
+    document.getElementById('adminModalSave').addEventListener('click', function () { if (modalSaver) modalSaver(); });
+    document.getElementById('adminModalCancel').addEventListener('click', closeAdminModal);
+  }
+  function closeAdminModal() {
+    var overlay = document.getElementById('adminModal');
+    if (overlay) overlay.style.display = 'none';
+    modalSaver = null;
+  }
+  function divisionOptionsHtml(selected) {
+    var out = '<option value=""' + (selected ? '' : ' selected') + '>— не выбрано —</option>';
+    divisionsCache.forEach(function (d) {
+      out += '<option value="' + escAttr(d.id) + '"' +
+        (String(selected) === String(d.id) ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+    });
+    return out;
+  }
+  function field(id, label, value, opts) {
+    opts = opts || {};
+    return '<label>' + esc(label) + '</label>' +
+      '<input id="' + id + '" maxlength="' + (opts.maxlength || 200) + '" ' +
+      'value="' + escAttr(value) + '"' + (opts.type ? ' type="' + opts.type + '"' : '') + '>';
+  }
+  function selectField(id, label, optionsHtml) {
+    return '<label>' + esc(label) + '</label><select id="' + id + '">' + optionsHtml + '</select>';
+  }
+
+  /* ======= Пользователи ======= */
+  function loadUsers() {
+    var search = document.getElementById('us-search').value;
+    var role = document.getElementById('us-role').value;
+    var status = document.getElementById('us-status').value;
+    api('GET', '/api/admin/users?search=' + encodeURIComponent(search) +
+        '&role=' + encodeURIComponent(role) + '&status=' + encodeURIComponent(status))
+      .then(function (r) {
+        if (r.status !== 200) {
+          showError('uc-error', (r.data && r.data.error) || 'Не удалось получить список.');
+          return;
+        }
+        var box = document.getElementById('usersList');
+        usersCache = r.data.users || [];
+        var users = usersCache;
+        if (!users.length) {
+          box.innerHTML = '<div class="empty">Записи не найдены.</div>';
+          return;
+        }
+        var rows = users.map(function (u) {
+          var statusBadge = u.status === 'Активен'
+            ? '<span class="badge ok">Активен</span>'
+            : '<span class="badge no">Заблокирован</span>';
+          var lastLogin = (u.lastLoginAt && u.lastLoginAt !== '')
+            ? new Date(u.lastLoginAt).toLocaleString('ru-RU') : 'не входил(а)';
+          var actions = [];
+          actions.push('<button data-act="edit" data-id="' + esc(u.id) + '">Изменить</button>');
+          actions.push(u.status === 'Активен'
+            ? '<button data-act="block" data-id="' + esc(u.id) + '">Заблокировать</button>'
+            : '<button data-act="unblock" data-id="' + esc(u.id) + '">Разблокировать</button>');
+          return '<tr' + (u.status !== 'Активен' ? ' class="inactive"' : '') + '>' +
+            '<td>' + esc(u.fullName) + '<br><small>' + esc(u.email) + '</small></td>' +
+            '<td>' + esc(u.role) + '</td>' +
+            '<td>' + esc(u.division || '—') + '</td>' +
+            '<td>' + statusBadge + '</td>' +
+            '<td>' + esc(u.employeeName || '—') + '</td>' +
+            '<td>' + lastLogin + '</td>' +
+            '<td><div class="row-actions">' + actions.join('') + '</div></td>' +
+            '</tr>';
+        }).join('');
+        box.innerHTML =
+          '<table><thead><tr><th>Пользователь</th><th>Роль</th><th>Подразделение</th>' +
+          '<th>Статус</th><th>Карточка сотрудника</th><th>Последний вход</th><th></th></tr></thead>' +
+          '<tbody>' + rows + '</tbody></table>';
+        box.querySelectorAll('button[data-act]').forEach(function (btn) {
+          btn.addEventListener('click', function () { userAction(btn); });
+        });
+      });
+  }
+
+  function userAction(btn) {
+    var id = btn.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    if (act === 'edit') { editUser(id); return; }
+    if (act === 'block') {
+      if (!window.confirm('Заблокировать пользователя ' + id + '? Сессии (входы) отзываться не будут — вход через Google; доступ запрещается по статусу.')) return;
+      api('POST', '/api/admin/users/' + encodeURIComponent(id) + '/status', { status: 'Заблокирован' })
+        .then(function (r) {
+          if (r.status === 200) { globalOk('Пользователь заблокирован.'); loadUsers(); }
+          else showError('uc-error', (r.data && r.data.error) || 'Ошибка.');
+        });
+      return;
+    }
+    if (act === 'unblock') {
+      if (!window.confirm('Разблокировать пользователя ' + id + '?')) return;
+      api('POST', '/api/admin/users/' + encodeURIComponent(id) + '/status', { status: 'Активен' })
+        .then(function (r) {
+          if (r.status === 200) { globalOk('Пользователь разблокирован.'); loadUsers(); }
+          else showError('uc-error', (r.data && r.data.error) || 'Ошибка.');
+        });
+      return;
+    }
+  }
+
+  document.getElementById('us-refresh').addEventListener('click', loadUsers);
+  ['us-search', 'us-role', 'us-status'].forEach(function (id) {
+    document.getElementById(id).addEventListener('change', loadUsers);
+  });
+
+  document.getElementById('userCreateForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    api('POST', '/api/admin/users', {
+      fullName: document.getElementById('uc-name').value.trim(),
+      email: document.getElementById('uc-email').value.trim(),
+      role: document.getElementById('uc-role').value,
+      divisionId: document.getElementById('uc-division').value || null,
+    }).then(function (r) {
+      if (r.status === 201) {
+        globalOk('Учётная запись создана: ' + (r.data.user && r.data.user.email) +
+          '. Пользователь входит своим аккаунтом Google.');
+        document.getElementById('userCreateForm').reset();
+        loadUsers();
+      } else showError('uc-error', (r.data && r.data.error) || 'Ошибка.');
+    });
+  });
+
+  /* ======= Подразделения ======= */
+  function loadDivisions() {
+    var search = document.getElementById('ds-search').value;
+    api('GET', '/api/admin/divisions?search=' + encodeURIComponent(search))
+      .then(function (r) {
+        if (r.status !== 200) return;
+        var list = r.data.divisions || [];
+        var box = document.getElementById('divisionsList');
+        if (!list.length) {
+          box.innerHTML = '<div class="empty">Записи не найдены.</div>';
+          return;
+        }
+        var rows = list.map(function (d) {
+          var badge = d.is_active
+            ? '<span class="badge ok">активно</span>'
+            : '<span class="badge no">неактивно</span>';
+          return '<tr' + (d.is_active ? '' : ' class="inactive"') + '>' +
+            '<td>' + esc(d.name) + '</td><td>' + esc(d.type) + '</td>' +
+            '<td>' + badge + '</td>' +
+            '<td>сотрудников: ' + d.employees_count + ', мероприятий: ' + d.events_count + '</td>' +
+            '<td><div class="row-actions">' +
+            '<button data-act="rename" data-id="' + esc(d.id) + '">Название</button>' +
+            '<button data-act="toggle" data-id="' + esc(d.id) + '">' +
+            (d.is_active ? 'Отключить' : 'Включить') + '</button>' +
+            (d.is_active ? '<button data-act="delete" data-id="' + esc(d.id) + '">Удалить</button>' : '') +
+            '</div></td></tr>';
+        }).join('');
+        box.innerHTML =
+          '<table><thead><tr><th>Название</th><th>Тип</th><th>Статус</th>' +
+          '<th>Связи</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+        box.querySelectorAll('button[data-act]').forEach(function (btn) {
+          btn.addEventListener('click', function () { divisionAction(btn); });
+        });
+      });
+  }
+
+  function divisionAction(btn) {
+    var id = btn.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    if (act === 'rename') {
+      var cur = btn.closest('tr').querySelector('td').textContent;
+      var newName = promptValue('Новое название подразделения:', cur);
+      if (newName === null) return;
+      api('PATCH', '/api/admin/divisions/' + encodeURIComponent(id), { name: newName })
+        .then(function (r) {
+          if (r.status === 200) { globalOk('Название изменено.'); loadDivisions(); fillDivisionSelects(); }
+          else showError('dc-error', (r.data && r.data.error) || 'Ошибка.');
+        });
+      return;
+    }
+    if (act === 'toggle') {
+      var isActive = btn.textContent === 'Отключить';
+      var future = !isActive ? 'Активировать' : 'Отключить';
+      if (!window.confirm(future + ' подразделение?')) return;
+      api('PATCH', '/api/admin/divisions/' + encodeURIComponent(id), { isActive: !isActive })
+        .then(function (r) {
+          if (r.status === 200) { globalOk('Статус изменён.'); loadDivisions(); fillDivisionSelects(); }
+          else showError('dc-error', (r.data && r.data.error) || 'Ошибка.');
+        });
+      return;
+    }
+    if (act === 'delete') {
+      if (!window.confirm('Удалить подразделение? Если с ним связаны сотрудники или мероприятия, система откажет.')) return;
+      api('DELETE', '/api/admin/divisions/' + encodeURIComponent(id))
+        .then(function (r) {
+          if (r.status === 200) { globalOk('Удалено (мягко).'); loadDivisions(); fillDivisionSelects(); }
+          else showError('dc-error', (r.data && r.data.error) || 'Ошибка.');
+        });
+      return;
+    }
+  }
+
+  document.getElementById('ds-refresh').addEventListener('click', loadDivisions);
+  document.getElementById('ds-search').addEventListener('input', loadDivisions);
+  document.getElementById('divCreateForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    api('POST', '/api/admin/divisions', {
+      name: document.getElementById('dc-name').value.trim(),
+      type: document.getElementById('dc-type').value,
+    }).then(function (r) {
+      if (r.status === 201) {
+        globalOk('Подразделение создано.');
+        document.getElementById('divCreateForm').reset();
+        loadDivisions(); fillDivisionSelects();
+      } else showError('dc-error', (r.data && r.data.error) || 'Ошибка.');
+    });
+  });
+
+  /* ======= Сотрудники ======= */
+  function loadEmployees() {
+    var search = document.getElementById('es-search').value;
+    var division = document.getElementById('es-division').value;
+    api('GET', '/api/admin/employees?search=' + encodeURIComponent(search) +
+        '&divisionId=' + encodeURIComponent(division))
+      .then(function (r) {
+        if (r.status !== 200) return;
+        var list = r.data.employees || [];
+        employeesCache = list;
+        var box = document.getElementById('employeesList');
+        if (!list.length) {
+          box.innerHTML = '<div class="empty">Записи не найдены.</div>';
+          return;
+        }
+        var rows = list.map(function (e2) {
+          var linked = e2.linked_user_id
+            ? esc(e2.linked_user_id) + ' <span class="badge ' +
+              (e2.linked_user_status === 'Активен' ? 'ok' : 'warn') + '">' +
+              esc(e2.linked_user_role) + '</span>'
+            : '<span class="badge warn">без входа</span>';
+          return '<tr' + (e2.is_active ? '' : ' class="inactive"') + '>' +
+            '<td>' + esc(e2.full_name) + '</td>' +
+            '<td>' + esc(e2.division || '—') + '</td>' +
+            '<td>' + esc(e2.position || '—') + '</td>' +
+            '<td>' + esc(e2.email || '—') + '<br><small>' + esc(e2.phone || '') + '</small></td>' +
+            '<td>' + linked + '</td>' +
+            '<td><div class="row-actions">' +
+            '<button data-act="edit" data-id="' + esc(e2.id) + '">Изменить</button>' +
+            '<button data-act="toggle" data-id="' + esc(e2.id) + '">' +
+            (e2.is_active ? 'Отключить' : 'Включить') + '</button>' +
+            '</div></td></tr>';
+        }).join('');
+        box.innerHTML =
+          '<table><thead><tr><th>ФИО</th><th>Подразделение</th><th>Должность</th>' +
+          '<th>Контакты</th><th>Учётная запись</th><th></th></tr></thead><tbody>' +
+          rows + '</tbody></table>';
+        box.querySelectorAll('button[data-act]').forEach(function (btn) {
+          btn.addEventListener('click', function () { employeeAction(btn); });
+        });
+      });
+  }
+
+  function employeeAction(btn) {
+    var id = btn.getAttribute('data-id');
+    var act = btn.getAttribute('data-act');
+    if (act === 'edit') { editEmployee(id); return; }
+    if (act === 'toggle') {
+      var toActive = btn.textContent === 'Включить';
+      if (!window.confirm((toActive ? 'Включить' : 'Отключить') + ' карточку сотрудника?')) return;
+      api('PATCH', '/api/admin/employees/' + encodeURIComponent(id), { isActive: toActive })
+        .then(function (r) {
+          if (r.status === 200) { globalOk('Статус изменён.'); loadEmployees(); }
+          else showError('ec-error', (r.data && r.data.error) || 'Ошибка.');
+        });
+      return;
+    }
+  }
+
+  document.getElementById('es-refresh').addEventListener('click', loadEmployees);
+  document.getElementById('es-search').addEventListener('input', loadEmployees);
+  document.getElementById('es-division').addEventListener('change', loadEmployees);
+
+  document.getElementById('empCreateForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    api('POST', '/api/admin/employees', {
+      fullName: document.getElementById('ec-name').value.trim(),
+      divisionId: document.getElementById('ec-division').value || null,
+      position: document.getElementById('ec-position').value.trim(),
+      email: document.getElementById('ec-email').value.trim(),
+      phone: document.getElementById('ec-phone').value.trim(),
+      userId: document.getElementById('ec-user').value.trim() || null,
+    }).then(function (r) {
+      if (r.status === 201) {
+        globalOk('Сотрудник добавлен.');
+        document.getElementById('empCreateForm').reset();
+        loadEmployees();
+      } else showError('ec-error', (r.data && r.data.error) || 'Ошибка.');
+    });
+  });
+
+  /* ---------- Редактирование в окне ---------- */
+  function editUser(id) {
+    var u = usersCache.filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!u) return;
+    var roles = ['Администратор', 'Руководитель', 'Сотрудник'];
+    var roleHtml = roles.map(function (r3) {
+      return '<option value="' + r3 + '"' + (r3 === u.role ? ' selected' : '') + '>' + r3 + '</option>';
+    }).join('');
+    openAdminModal('Изменить учётную запись',
+      field('am-user-name', 'ФИО', u.fullName, { maxlength: 120 }) +
+      selectField('am-user-division', 'Подразделение', divisionOptionsHtml(u.divisionId)) +
+      selectField('am-user-role', 'Роль', roleHtml),
+      function () {
+        var fullName = document.getElementById('am-user-name').value.trim();
+        if (fullName.length < 2) { window.alert('ФИО: от 2 символов.'); return; }
+        var body = {
+          fullName: fullName,
+          divisionId: document.getElementById('am-user-division').value || null,
+        };
+        api('PATCH', '/api/admin/users/' + encodeURIComponent(id), body).then(function (r) {
+          if (r.status !== 200) { window.alert((r.data && r.data.error) || 'Ошибка.'); return; }
+          var role = document.getElementById('am-user-role').value;
+          if (role === u.role) {
+            closeAdminModal(); globalOk('Изменения сохранены.'); loadUsers();
+            return;
+          }
+          api('POST', '/api/admin/users/' + encodeURIComponent(id) + '/role', { role: role })
+            .then(function (r2) {
+              if (r2.status !== 200) { window.alert((r2.data && r2.data.error) || 'Ошибка.'); return; }
+              closeAdminModal(); globalOk('Изменения сохранены.'); loadUsers();
+            });
+        });
+      });
+  }
+
+  function editEmployee(id) {
+    var e0 = employeesCache.filter(function (x) { return String(x.id) === String(id); })[0];
+    if (!e0) return;
+    openAdminModal('Карточка сотрудника',
+      field('am-emp-name', 'ФИО', e0.full_name, { maxlength: 120 }) +
+      field('am-emp-position', 'Должность', e0.position, { maxlength: 120 }) +
+      selectField('am-emp-division', 'Подразделение', divisionOptionsHtml(e0.division_id)) +
+      field('am-emp-email', 'Электронная почта', e0.email, { maxlength: 254, type: 'email' }) +
+      field('am-emp-phone', 'Телефон', e0.phone, { maxlength: 30 }),
+      function () {
+        var fullName = document.getElementById('am-emp-name').value.trim();
+        if (fullName.length < 2) { window.alert('ФИО сотрудника: минимум 2 символа.'); return; }
+        var body = {
+          fullName: fullName,
+          position: document.getElementById('am-emp-position').value.trim(),
+          divisionId: document.getElementById('am-emp-division').value || null,
+          email: document.getElementById('am-emp-email').value.trim(),
+          phone: document.getElementById('am-emp-phone').value.trim(),
+        };
+        api('PATCH', '/api/admin/employees/' + encodeURIComponent(id), body).then(function (r) {
+          if (r.status !== 200) { window.alert((r.data && r.data.error) || 'Ошибка.'); return; }
+          closeAdminModal(); globalOk('Карточка сотрудника сохранена.'); loadEmployees();
+        });
+      });
+  }
+
+  /* ======= Вкладки ======= */
+  /* Значки вкладок */
+  function tabIco(paths) {
+    return '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" ' +
+      'stroke="currentColor" stroke-width="1.8" stroke-linecap="round" ' +
+      'stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+  }
+  var TAB_ICONS = {
+    users: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c.5-3.6 2.6-5.6 5.5-5.6s5 2 5.5 5.6"/><circle cx="16.6" cy="9" r="2.6"/><path d="M16.9 14.8c2.3.4 3.4 2.2 3.6 5.2"/>',
+    divisions: '<rect x="4" y="6.5" width="16" height="13.5" rx="1.5"/><path d="M4 11h16M10 6.5V4h4v2.5M9.5 14.5h2M13 14.5h2M9.5 17.5h2M13 17.5h2"/>',
+    employees: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M6.3 16.5c.5-1.8 1.5-2.7 2.7-2.7s2.2.9 2.7 2.7M14.5 10h4M14.5 13.5h4"/>'
+  };
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    var t = b.getAttribute('data-tab');
+    if (TAB_ICONS[t]) b.insertAdjacentHTML('afterbegin', tabIco(TAB_ICONS[t]));
+  });
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () { showTab(b.getAttribute('data-tab')); });
+  });
+  showTab('users');
+  fillDivisionSelects(); // наполняем списки подразделений сразу, а не после визита на другие вкладки
+  fillUserSelect(); // и список учётных записей для меню сотрудника
+})();
+
+</script>

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Отчёты — ГЦНТ</title>
+  <?!= styles(); ?>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-brand">
+      <img
+        src="<?= logoDataUrl() ?>"
+        alt="Государственный центр народного творчества Красноярского края"
+        class="app-logo"
+      >
+      <div class="app-brand-title">
+        <span>Календарь мероприятий</span>
+        <span>Государственный центр народного творчества Красноярского края</span>
+      </div>
+    </div>
+
+    <nav class="app-nav">
+      <a href="?p=index">Главная</a>
+      <a href="?p=calendar">Календарь</a>
+      <a href="?p=events">Мероприятия</a>
+      <a href="?p=reports">Отчёты</a>
+      <a href="?p=journal" class="manager-only">Журнал</a>
+      <a id="adminLink" href="?p=admin" style="display:none">Администрирование</a>
+      <a id="settingsLink" href="?p=settings" style="display:none">Настройки</a>
+    </nav>
+
+    <div class="app-user">
+      <span id="userInfo"></span>
+      <button type="button" id="logoutBtn">Выйти</button>
+    </div>
+  </header>
+  <main>
+    <div class="card" id="rp-filters">
+      <h2>Фильтры отчёта</h2>
+      <div class="toolbar">
+        <input id="rf-year" type="number" min="2000" max="2100"
+               placeholder="Год" style="max-width:110px">
+        <select id="rf-month"><option value="">Весь год</option>
+          <option value="1">Январь</option><option value="2">Февраль</option>
+          <option value="3">Март</option><option value="4">Апрель</option>
+          <option value="5">Май</option><option value="6">Июнь</option>
+          <option value="7">Июль</option><option value="8">Август</option>
+          <option value="9">Сентябрь</option><option value="10">Октябрь</option>
+          <option value="11">Ноябрь</option><option value="12">Декабрь</option>
+        </select>
+        <input id="rf-datefrom" type="date" title="С даты">
+        <input id="rf-dateto" type="date" title="По дату">
+        <select id="rf-division"><option value="">Все подразделения</option></select>
+        <select id="rf-type"><option value="">Все виды</option>
+          <option>Отдел</option><option>Сектор</option><option>Творческий коллектив</option></select>
+        <select id="rf-responsible"><option value="">Все ответственные</option></select>
+        <select id="rf-category"><option value="">Все категории</option></select>
+        <select id="rf-status"><option value="">Все статусы</option>
+          <option>Черновик</option><option>Запланировано</option><option>В подготовке</option>
+          <option>Проведено</option><option>Перенесено</option><option>Отменено</option></select>
+        <button id="rf-load" class="primary" type="button">Показать</button>
+        <button id="rf-csv" type="button" title="Выгрузка списка мероприятий (Excel)">CSV (Excel)</button>
+        <button id="rf-print" type="button" title="Печать / сохранение в PDF">Печать / PDF</button>
+      </div>
+      <div class="msg error" id="rf-error"></div>
+    </div>
+
+    <div class="print-header" style="display:none">
+      <h1>Отчёт по мероприятиям — Государственный центр народного
+        творчества Красноярского края</h1>
+      <div id="rp-print-period"></div>
+    </div>
+
+    <div class="count-strip" id="rp-counts"></div>
+
+    <div id="rp-charts">
+      <div id="chartDivisions"></div>
+      <div id="chartCategories"></div>
+    </div>
+
+    <div class="card">
+      <h2>По подразделениям</h2>
+      <div id="rp-divisions"></div>
+    </div>
+    <div class="card">
+      <h2>По сотрудникам</h2>
+      <div id="rp-people"></div>
+    </div>
+    <div class="card">
+      <h2>Динамика по месяцам</h2>
+      <div id="rp-months"></div>
+    </div>
+    <div class="card">
+      <h2>Детализация (таблица мероприятий периода)</h2>
+      <div id="rp-details"></div>
+    </div>
+  </main>
+  <style media="print">
+    header button, .app-user, .app-brand, nav, .toolbar, #eventFormCard,
+    .msg, .legend-item, button, #rp-filters { display: none !important; }
+    .print-header { display: block !important; padding: 0 0 14px; }
+    .print-header h1 { font-family: Georgia, serif; font-size: 17px; margin: 0 0 4px; }
+    #rp-print-period { font-size: 13px; color: #444; }
+    body { background: #fff; }
+  </style>
+  <?!= include("gas-api"); ?><?!= include("common"); ?><?!= include("app"); ?>
+  <?!= include("reports-script"); ?>
+</body>
+</html>
+

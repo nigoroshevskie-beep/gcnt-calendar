@@ -1,0 +1,247 @@
+<script>
+'use strict';
+/* Отчёты (этап 5.6): карточки, таблицы, «диаграммы» на CSS-барах
+   (без новых зависимостей), CSV-выгрузка, печать/PDF браузером. */
+(function () {
+  /* esc — общая функция из common.html. */
+  function qs() {
+    var p = new URLSearchParams({
+      year: document.getElementById('rf-year').value,
+      month: document.getElementById('rf-month').value,
+      dateFrom: document.getElementById('rf-datefrom').value,
+      dateTo: document.getElementById('rf-dateto').value,
+      divisionId: document.getElementById('rf-division').value,
+      category: document.getElementById('rf-category').value,
+      status: document.getElementById('rf-status').value,
+    });
+    return p.toString();
+  }
+
+  /* CSS-«диаграммы»: горизонтальные полосы по максимуму. */
+  function barChart(id, title, rows, labelFn) {
+    var box = document.getElementById(id);
+    if (!box) return;
+    if (!rows.length) { box.innerHTML = '<div class="empty">Нет данных.</div>'; return; }
+    var max = Math.max.apply(null, rows.map(function (r) { return r.n; })) || 1;
+    box.innerHTML = '<h2>' + esc(title) + '</h2>' + rows.map(function (r) {
+      var w = Math.round(r.n / max * 100);
+      return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;font-size:13px">' +
+        '<span style="min-width:230px;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' +
+        esc(labelFn(r)) + '</span>' +
+        '<span style="flex:1;background:#eef2f7;border-radius:6px;overflow:hidden">' +
+        '<span style="display:block;height:16px;width:' + w + '%;background:var(--accent)"></span></span>' +
+        '<b style="min-width:34px;text-align:right">' + r.n + '</b></div>';
+    }).join('');
+  }
+
+  function counter(label, value) {
+    return '<div class="c"><b>' + (value === undefined ? '—' : value) + '</b><br>' + esc(label) + '</div>';
+  }
+
+  function load() {
+    var errBox = document.getElementById('rf-error');
+    errBox.classList.remove('show');
+    // Заголовок для печати: какой период и когда распечатано.
+    var periodBox = document.getElementById('rp-print-period');
+    if (periodBox) {
+      var MONTHS_RU = ['', 'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
+        'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+      var year = document.getElementById('rf-year').value;
+      var month = document.getElementById('rf-month').value;
+      var dFrom = document.getElementById('rf-datefrom').value;
+      var dTo = document.getElementById('rf-dateto').value;
+      var periodText;
+      if (dFrom || dTo) periodText = 'с ' + (dFrom || 'ранних дат') +
+        ' по ' + (dTo || 'сегодня');
+      else {
+        periodText = year ? year + ' год' : 'все годы';
+        if (month) periodText += ', ' + MONTHS_RU[Number(month)];
+      }
+      periodBox.textContent = 'Период: ' + periodText + ' · распечатано: ' +
+        new Date().toLocaleDateString('ru-RU');
+    }
+    fetch('/api/reports/summary?' + qs(), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (!body.ok) {
+          errBox.textContent = body.error || 'Не удалось построить отчёт.';
+          errBox.classList.add('show');
+          return;
+        }
+        var rp = body.report;
+        document.getElementById('rp-counts').innerHTML =
+          counter('Всего мероприятий', rp.total) +
+          counter('Запланировано', rp.statuses['Запланировано']) +
+          counter('В подготовке', rp.statuses['В подготовке']) +
+          counter('Проведено', rp.statuses['Проведено']) +
+          counter('Перенесено', rp.statuses['Перенесено']) +
+          counter('Отменено', rp.statuses['Отменено']);
+
+        var plan = (rp.byCategory || []).filter(function (c) {
+          return c.category === 'Плановое мероприятие'; })[0] || { n: 0 };
+        var unpl = (rp.byCategory || []).filter(function (c) {
+          return c.category === 'Внеплановое мероприятие'; })[0] || { n: 0 };
+        barChart('chartCategories', 'Плановые и внеплановые', [
+          { k: 'Плановые', n: plan.n }, { k: 'Внеплановые', n: unpl.n }],
+          function (r) { return r.k; });
+        barChart('chartDivisions', 'Распределение по подразделениям',
+          rp.byDivision, function (r) { return r.division || '(нет)'; });
+
+        // Подразделения и типы.
+        var typeRows = (rp.byDivisionType || []).map(function (t) {
+          return { k: t.type, n: t.n };
+        });
+        var typeBox = document.getElementById('rp-people');
+        document.getElementById('rp-divisions').innerHTML =
+          '<table><thead><tr><th>Вид</th><th>Подразделение</th><th>Мероприятий</th>' +
+          '<th>Сравнение (доля)</th></tr></thead><tbody>' +
+          rp.byDivision.map(function (d) {
+            var pct = rp.total ? Math.round(d.n / rp.total * 100) : 0;
+            return '<tr><td>' + esc(d.type || '—') + '</td><td>' + esc(d.division || '(нет)') +
+              '</td><td>' + d.n + '</td><td>' + pct + '%</td></tr>';
+          }).join('') +
+          typeRows.map(function (t) {
+            return '<tr style="background:#f8fafc"><td colspan="2"><b>Итого: ' +
+              esc(t.k) + '</b></td><td>' + t.n + '</td><td></td></tr>';
+          }).join('') +
+          '</tbody></table>';
+
+        // Сотрудники.
+        typeBox.innerHTML =
+          '<table><thead><tr><th>Сотрудник</th><th>Роль</th><th>Ответственный</th>' +
+          '<th>Сотрудник-участник</th></tr></thead><tbody>' +
+          (function () {
+            var map = {};
+            (rp.byResponsible || []).forEach(function (r) {
+              map[r.id] = { name: r.full_name, role: r.role, resp: r.n, part: 0 };
+            });
+            (rp.byParticipant || []).forEach(function (r) {
+              if (!map[r.id]) map[r.id] = { name: r.full_name, role: '—', resp: 0, part: r.n };
+              else map[r.id].part = r.n;
+            });
+            return Object.keys(map).map(function (id) {
+              var r = map[id];
+              return '<tr><td>' + esc(r.name) + '</td><td>' + esc(r.role) +
+                '</td><td>' + r.resp + '</td><td>' + r.part + '</td></tr>';
+            }).join('') || '<tr><td colspan="4" class="empty">Нет данных.</td></tr>';
+          }()) + '</tbody></table>';
+
+        barChart('rp-months', 'По месяцам', rp.byMonth, function (r) { return r.month; });
+
+        // Детализация (таблица мероприятий выбранного периода) — без скачивания.
+        document.getElementById('rp-details').innerHTML =
+          '<div class="empty">Формирую детализацию…</div>';
+        fetch('/api/reports/events.csv?' + qs(), { credentials: 'same-origin' })
+          .then(function (r) { return r.text(); })
+          .then(function (csv) { renderCsvTable('rp-details', csv); })
+          .catch(function () {
+            document.getElementById('rp-details').innerHTML =
+              '<div class="empty">Не удалось загрузить детализацию.</div>';
+          });
+      }).catch(function () {
+        errBox.textContent = 'Сервис недоступен. Проверьте соединение и нажмите «Показать».';
+        errBox.classList.add('show');
+      });
+  }
+
+  function renderCsvTable(boxId, csv) {
+    var lines = csv.replace(/^\uFEFF/, '').split(/\r\n/).filter(Boolean);
+    if (!lines.length) return;
+    var rows = lines.map(function (l) {
+      var out = []; var cur = ''; var inQ = false;
+      for (var i = 0; i < l.length; i++) {
+        var ch = l[i];
+        if (ch === '"') {
+          if (inQ && l[i + 1] === '"') { cur += '"'; i++; }
+          else inQ = !inQ;
+        } else if (ch === ';' && !inQ) { out.push(cur); cur = ''; }
+        else cur += ch;
+      }
+      out.push(cur);
+      return out;
+    });
+    var head = rows.shift();
+    document.getElementById(boxId).innerHTML =
+      '<table><thead><tr>' + head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') +
+      '</tr></thead><tbody>' + rows.map(function (r) {
+        return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  document.getElementById('rf-load').addEventListener('click', load);
+  document.getElementById('rf-print').addEventListener('click', function () {
+    window.print(); // печать и «Сохранить как PDF» средствами браузера
+  });
+  document.getElementById('rf-csv').addEventListener('click', function () {
+    // В GAS экспорт — через shim: флаг __download запускает Blob-скачивание.
+    fetch('/api/reports/events.csv?' + qs() + '&__download=1',
+      { credentials: 'same-origin' });
+  });
+  ['rf-year', 'rf-month', 'rf-datefrom', 'rf-dateto', 'rf-division',
+    'rf-category', 'rf-status'].forEach(function (id) {
+    document.getElementById(id).addEventListener('change', load);
+  });
+
+  (function init() {
+    fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (r) {
+      if (r.status !== 200) { location.href = '?p=login'; return null; }
+      return r.json();
+    }).then(function (body) {
+      if (!body) return;
+      var me = body.user;
+      document.getElementById('userInfo').textContent =
+        (me.fullName || me.email) + ' · ' + me.role;
+      if (me.role === 'Администратор') {
+        var l = document.getElementById('adminLink'); if (l) l.style.display = 'inline-flex';
+      }
+      document.getElementById('rf-year').value = '2027';
+      loadCatalogs();
+      load();
+    });
+  })();
+
+  function loadCatalogs() {
+    fetchAllEvents({}) // весь список целиком, без «первых 100»
+      .then(function (res) {
+        var body = { items: res.items };
+        var divs = {}, resp = {};
+        ((body && body.items) || []).forEach(function (e) {
+          if (e.division_id && !divs[e.division_id]) {
+            divs[e.division_id] = e.division || '';
+          }
+          if (e.responsible_user_id && !resp[e.responsible_user_id]) {
+            resp[e.responsible_user_id] = e.responsible_name || e.responsible_user_id;
+          }
+        });
+        var ds = document.getElementById('rf-division');
+        Object.keys(divs).forEach(function (id) {
+          var o = document.createElement('option'); o.value = id; o.textContent = divs[id];
+          ds.appendChild(o);
+        });
+        var rs = document.getElementById('rf-responsible');
+        Object.keys(resp).forEach(function (id) {
+          var o = document.createElement('option'); o.value = id; o.textContent = resp[id];
+          rs.appendChild(o);
+        });
+        var cs = document.getElementById('rf-category');
+        var cats = {};
+        ((body && body.items) || []).forEach(function (e) { cats[e.category] = 1; });
+        fetch('/api/directory/' + encodeURIComponent('Категория мероприятия'),
+          { credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function (dirBody) {
+            ((dirBody && dirBody.values) || []).forEach(function (v) {
+              cats[v.value] = 1;
+            });
+          })
+          .then(function () {
+            Object.keys(cats).sort().forEach(function (c) {
+              var o = document.createElement('option'); o.value = c; o.textContent = c;
+              cs.appendChild(o);
+            });
+          });
+      });
+  }
+})();
+
+</script>

@@ -1,0 +1,267 @@
+<script>
+
+'use strict';
+/* Календарь мероприятий. Стартует с текущего месяца, навигация месяцами
+   и годами. Данные — существующий API /api/events; грузим весь месяц целиком. */
+(function () {
+  var me = null;
+  var view = { year: new Date().getFullYear(), month: new Date().getMonth() }; // месяц 0..11
+  var monthEvents = [];                // всё за показанный месяц
+  var selectedDate = null;
+  var filters = { division: '', type: '', responsible: '', status: '', category: '' };
+
+  /* esc, dstr, statusClass — общие функции из common.html. */
+
+  var MONTHS = ['январь','февраль','март','апрель','май','июнь','июль',
+    'август','сентябрь','октябрь','ноябрь','декабрь'];
+
+  function overlapsDay(e, y, m, d) {
+    var from = new Date(e.starts_at);
+    var to = new Date(e.ends_at);
+    var day = new Date(y, m, d, 23, 59, 59);
+    return from <= day && to >= new Date(y, m, d);
+  }
+
+  function visibleEvents() {
+    return monthEvents.filter(function (e) {
+      if (filters.status && e.status !== filters.status) return false;
+      if (filters.category && e.category !== filters.category) return false;
+      if (filters.responsible && e.responsible_user_id !== filters.responsible) return false;
+      if (filters.division && e.division_id !== filters.division) return false;
+      if (filters.type) {
+        var div = divisionById(e.division_id);
+        if (!div || div.type !== filters.type) return false;
+      }
+      return true;
+    });
+  }
+
+  var divisions = [];
+  function divisionById(id) {
+    return divisions.filter(function (d) { return d.id === id; })[0] || null;
+  }
+
+  function loadMonth() {
+    document.getElementById('cal-title').textContent =
+      MONTHS[view.month] + ' ' + view.year;
+    document.getElementById('cal-year').textContent = 'год: ' + view.year;
+
+    var from = new Date(view.year, view.month, 1, 0, 0, 0);
+    var to = new Date(view.year, view.month + 1, 0, 23, 59, 59);
+    document.getElementById('cal-day-list').innerHTML =
+      '<div class="empty">Загружаю…</div>';
+    // overlap: в календаре показываем и мероприятия, начавшиеся раньше
+    // первого числа, но продолжающиеся внутри месяца.
+    fetchAllEvents({ from: from.toISOString(), to: to.toISOString(), overlap: true })
+      .then(function (res) {
+        monthEvents = res.items;
+        renderGrid();
+        renderDay(); // перерисовать выбранный день с учётом фильтров
+      })
+      .catch(function () {
+        monthEvents = [];
+        document.getElementById('cal-day-title').textContent =
+          'Не удалось загрузить мероприятия';
+        document.getElementById('cal-day-list').innerHTML =
+          '<div class="empty">Проверьте соединение и обновите страницу.</div>';
+      });
+  }
+
+  function renderGrid() {
+    var grid = document.getElementById('cal-grid');
+    grid.innerHTML = '';
+    ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'].forEach(function (dow) {
+      var cell = document.createElement('div');
+      cell.className = 'cal-dow';
+      cell.textContent = dow;
+      grid.appendChild(cell);
+    });
+    var first = new Date(view.year, view.month, 1);
+    var daysInMonth = new Date(view.year, view.month + 1, 0).getDate();
+    var jsDow = (first.getDay() + 6) % 7; // 0 = понедельник
+    var today = new Date();
+    for (var i = 0; i < jsDow; i++) {
+      var empty = document.createElement('div');
+      empty.className = 'cal-day empty';
+      grid.appendChild(empty);
+    }
+    var list = visibleEvents();
+    for (var d = 1; d <= daysInMonth; d++) {
+      var cell = document.createElement('div');
+      cell.className = 'cal-day';
+      if (today.getFullYear() === view.year && today.getMonth() === view.month
+          && today.getDate() === d) cell.classList.add('today');
+      if (selectedDate && selectedDate.year === view.year &&
+          selectedDate.month === view.month && selectedDate.day === d) {
+        cell.classList.add('selected');
+      }
+      var num = document.createElement('div');
+      num.className = 'num';
+      num.textContent = d;
+      cell.appendChild(num);
+      list.forEach(function (e) {
+        if (!overlapsDay(e, view.year, view.month, d)) return;
+        var chip = document.createElement('div');
+        chip.className = 'cal-event' +
+          (e.status === 'Отменено' ? ' cancelled' : '') +
+          ((new Date(e.starts_at) < new Date(view.year, view.month, d)) ? ' spans' : '');
+        if (e.status !== 'Отменено') {
+          var dc = divisionColor(e.division_id);
+          chip.style.background = dc[0];
+          chip.style.color = dc[1];
+          chip.style.borderColor = dc[1] + '44';
+        } else {
+          chip.style.background = '#ede8dd';
+          chip.style.color = '#6f6552';
+          chip.style.borderColor = '#6f655244';
+        }
+        chip.textContent = e.name;
+        chip.title = e.name + ' · ' + e.status;
+        chip.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          window.gcnt.openEventCard(e.id);
+        });
+        cell.appendChild(chip);
+      });
+      cell.addEventListener('click', (function (day) {
+        return function () {
+          selectedDate = { year: view.year, month: view.month, day: day };
+          renderGrid();
+          renderDay();
+        };
+      })(d));
+      grid.appendChild(cell);
+    }
+  }
+
+  function renderDay() {
+    var title = document.getElementById('cal-day-title');
+    var box = document.getElementById('cal-day-list');
+    if (!selectedDate) { box.innerHTML = ''; return; }
+    title.textContent = 'Мероприятия на ' + selectedDate.day + ' ' +
+      MONTHS[selectedDate.month] + ' ' + selectedDate.year;
+    var list = visibleEvents().filter(function (e) {
+      return overlapsDay(e, selectedDate.year, selectedDate.month, selectedDate.day);
+    });
+    box.innerHTML = '';
+    if (!list.length) {
+      box.innerHTML = '<div class="empty">На эту дату мероприятий нет.</div>';
+      return;
+    }
+    list.forEach(function (e) {
+      var div = document.createElement('div');
+      div.className = 'ev-card';
+      div.style.borderLeft = '3px solid ' + divisionColor(e.division_id)[1];
+      div.innerHTML =
+        '<div class="t">' + esc(e.name) + ' <span class="badge ' +
+        statusClass(e.status) + '">' + esc(e.status) + '</span></div>' +
+        '<div class="m">' + esc(dstr(e.starts_at)) + ' — ' + esc(dstr(e.ends_at)) + '</div>' +
+        '<div class="m">' + esc(e.division || '—') + ' · ' +
+          esc(e.responsible_name || '—') + '</div>';
+      div.addEventListener('click', function () {
+        window.gcnt.openEventCard(e.id);
+      });
+      box.appendChild(div);
+    });
+  }
+
+  /* Фильтры для всех ролей: данные — из полного списка мероприятий и справочника. */
+  function loadFilters() {
+    fetchAllEvents({}).then(function (res) {
+      var items = res.items;
+      var byId = {};
+      items.forEach(function (e) {
+        if (e.division_id && !byId[e.division_id]) {
+          byId[e.division_id] = { id: e.division_id, name: e.division || '',
+            type: e.division_type || '' };
+        }
+      });
+      divisions = Object.keys(byId).map(function (k) { return byId[k]; });
+      // Легенда: какой цвет у какого подразделения.
+      var legend = document.getElementById('cal-legend');
+      if (legend) {
+        legend.innerHTML = divisions.map(function (d) {
+          return '<span class="legend-item"><i style="background:' +
+            divisionColor(d.id)[1] + '"></i>' + esc(d.name) + '</span>';
+        }).join('');
+      }
+      var ds = document.getElementById('cf-division');
+      divisions.forEach(function (d) {
+        var o = document.createElement('option'); o.value = d.id; o.textContent = d.name;
+        ds.appendChild(o);
+      });
+      var rs = document.getElementById('cf-responsible');
+      var seen = {};
+      items.forEach(function (e) {
+        if (e.responsible_user_id && !seen[e.responsible_user_id]) {
+          seen[e.responsible_user_id] = 1;
+          var o = document.createElement('option');
+          o.value = e.responsible_user_id;
+          o.textContent = e.responsible_name || e.responsible_user_id;
+          rs.appendChild(o);
+        }
+      });
+      return fetch('/api/directory/' + encodeURIComponent('Категория мероприятия'),
+        { credentials: 'same-origin' }).then(function (r) { return r.json(); });
+    }).then(function (body) {
+      var cs = document.getElementById('cf-category');
+      ((body && body.values) || []).forEach(function (v) {
+        var o = document.createElement('option'); o.value = v.value; o.textContent = v.value;
+        cs.appendChild(o);
+      });
+    }).catch(function () { /* справочники не загрузились — фильтры остаются пустыми */ });
+  }
+
+  ['cf-division','cf-type','cf-responsible','cf-status','cf-category'].forEach(function (id) {
+    document.getElementById(id).addEventListener('change', function () {
+      filters = {
+        division: document.getElementById('cf-division').value,
+        type: document.getElementById('cf-type').value,
+        responsible: document.getElementById('cf-responsible').value,
+        status: document.getElementById('cf-status').value,
+        category: document.getElementById('cf-category').value,
+      };
+      renderGrid();
+      renderDay();
+    });
+  });
+
+  document.getElementById('cal-prev-month').addEventListener('click', function () {
+    view.month--; if (view.month < 0) { view.month = 11; view.year--; }
+    loadMonth();
+  });
+  document.getElementById('cal-next-month').addEventListener('click', function () {
+    view.month++; if (view.month > 11) { view.month = 0; view.year++; }
+    loadMonth();
+  });
+  document.getElementById('cal-prev-year').addEventListener('click', function () {
+    view.year--; loadMonth();
+  });
+  document.getElementById('cal-next-year').addEventListener('click', function () {
+    view.year++; loadMonth();
+  });
+  document.getElementById('cal-today').addEventListener('click', function () {
+    var n = new Date();
+    view = { year: n.getFullYear(), month: n.getMonth() };
+    loadMonth();
+  });
+
+  fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (r) {
+    if (r.status !== 200) { location.href = '?p=login'; return null; }
+    return r.json();
+  }).then(function (body) {
+    if (!body) return;
+    me = body.user;
+    if (me.role === 'Администратор') {
+      document.getElementById('adminLink').style.display = 'inline-flex';
+    }
+    // Базовый год: ТЗ — календарь на 2027 год; стартуем с текущего месяца,
+    // чтобы кнопка «Текущий месяц» не была нужна для первого взгляда.
+    var n = new Date();
+    view = { year: n.getFullYear(), month: n.getMonth() };
+    loadFilters();
+    loadMonth();
+  });
+})();
+
+</script>

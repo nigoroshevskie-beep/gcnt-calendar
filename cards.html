@@ -1,0 +1,147 @@
+<script>
+'use strict';
+/* Общая отрисовка карточки мероприятия: теперь всплывающим окном поверх
+   страницы. Раньше карточка отрисовывалась внизу страницы — приходилось
+   листать туда-обратно. Окно закрывается крестиком, кнопкой «Закрыть»,
+   клавишей Esc или кликом мимо окна. */
+(function () {
+  window.gcnt = window.gcnt || {};
+
+  var lastFocus = null;
+
+  function hide() {
+    var overlay = document.getElementById('gcntModal');
+    if (!overlay) return;
+    overlay.style.display = 'none';
+    document.body.style.overflow = '';
+    document.getElementById('gcntModalContent').innerHTML = '';
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+  }
+  window.gcntCloseEventCard = hide;
+
+  function ensureOverlay() {
+    var overlay = document.getElementById('gcntModal');
+    if (overlay) return overlay;
+    overlay = document.createElement('div');
+    overlay.id = 'gcntModal';
+    overlay.setAttribute('role', 'dialog');
+    overlay.setAttribute('aria-modal', 'true');
+    overlay.style.cssText =
+      'position:fixed;left:0;right:0;top:0;bottom:0;display:none;' +
+      'align-items:flex-start;justify-content:center;background:rgba(42,38,32,.45);' +
+      'padding:24px 16px;overflow-y:auto;z-index:1000';
+
+    var close = document.createElement('button');
+    close.type = 'button';
+    close.id = 'gcntModalClose';
+    close.setAttribute('aria-label', 'Закрыть');
+    close.textContent = '✕';
+    close.style.cssText = 'position:absolute;top:12px;right:12px;border:1px solid var(--border);' +
+      'background:#fff;border-radius:8px;width:34px;height:34px;cursor:pointer;' +
+      'font-size:15px;line-height:1';
+
+    var box = document.createElement('div');
+    box.id = 'gcntModalBox';
+    box.className = 'card';
+    box.style.cssText = 'max-width:640px;width:100%;position:relative;margin:0;' +
+      'padding:24px 26px 22px;border-radius:12px;box-shadow:0 18px 45px rgba(0,0,0,.28)';
+    box.appendChild(close);
+
+    var content = document.createElement('div');
+    content.id = 'gcntModalContent';
+    box.appendChild(content);
+
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+
+    close.addEventListener('click', hide);
+    overlay.addEventListener('click', function (e) {
+      if (e.target === overlay) hide();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && overlay.style.display === 'flex') hide();
+    });
+    return overlay;
+  }
+
+  function show() {
+    var overlay = ensureOverlay();
+    lastFocus = document.activeElement;
+    overlay.style.display = 'flex';
+    document.body.style.overflow = 'hidden';
+    document.getElementById('gcntModalClose').focus();
+  }
+
+  /* Карточка по умолчанию: все поля мероприятия.
+     Пустые поля не показываем — карточка короче и чище. */
+  function defaultCard(e, title, body) {
+    var parts = (e.participants || []).map(function (p) {
+      return '<li>' + esc(p.full_name) + ' <small>(' + esc(p.role) + ')</small></li>';
+    }).join('');
+    title.innerHTML = esc(e.name) + ' <span class="badge ' + statusClass(e.status) + '">' +
+      esc(e.status) + '</span>';
+    var venue = e.venue_name || e.venue;
+    var rows =
+      '<tr><th>Подразделение</th><td>' + esc(e.division_name || e.division || '—') + '</td></tr>' +
+      '<tr><th>Категория</th><td>' + esc(e.category) +
+        (e.unplanned_reason ? '<br><small>Причина: ' + esc(e.unplanned_reason) + '</small>' : '') + '</td></tr>' +
+      '<tr><th>Период</th><td>' + fmt(e.starts_at) + ' — ' + fmt(e.ends_at) +
+        (e.format ? ' <small>(' + esc(e.format) + ')</small>' : '') + '</td></tr>' +
+      '<tr><th>Ответственный</th><td>' + esc(e.responsible_name || '—') + '</td></tr>';
+    if (venue) rows += '<tr><th>Место</th><td>' + esc(venue) + '</td></tr>';
+    if (parts) rows += '<tr><th>Сотрудники</th><td><ul>' + parts + '</ul></td></tr>';
+    if (e.description) rows += '<tr><th>Описание</th><td>' + esc(e.description) + '</td></tr>';
+    if (e.note) rows += '<tr><th>Примечание</th><td>' + esc(e.note) + '</td></tr>';
+    body.innerHTML = '<table><tbody>' + rows + '</tbody></table>';
+  }
+
+  /**
+   * Открывает мероприятие во всплывающем окне.
+   * build — необязательный свой оформитель: build(e, title, body, actions).
+   * При загрузке без кнопок в «actions» появляется кнопка «Закрыть».
+   */
+  window.gcnt.showEventModal = function (id, build) {
+    build = build || defaultCard;
+    var overlay = ensureOverlay();
+    var content = document.getElementById('gcntModalContent');
+    content.innerHTML = '<div class="empty">Загружаю…</div>';
+    show();
+    fetch('/api/events/' + encodeURIComponent(id), { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        if (!body || !body.event) {
+          content.innerHTML = '<div class="msg error show">Мероприятие не найдено.</div>';
+          return;
+        }
+        var e = body.event;
+        content.innerHTML = '<h2 id="gcntModalTitle"></h2>' +
+          '<div id="gcntModalBody"></div>' +
+          '<div id="gcntModalActions" class="row-actions" style="margin-top:12px"></div>';
+        build(e, document.getElementById('gcntModalTitle'),
+          document.getElementById('gcntModalBody'),
+          document.getElementById('gcntModalActions'));
+        var acts = document.getElementById('gcntModalActions');
+        if (!acts.querySelector('button')) {
+          acts.innerHTML = '<button type="button" class="primary modal-close-btn">Закрыть</button>';
+          acts.querySelector('.modal-close-btn').addEventListener('click', hide);
+        } else {
+          // Кнопка «Закрыть» из своего оформителя уже в actions — навешиваем выход.
+          var closeBtn = acts.querySelector('.modal-close-btn');
+          if (closeBtn && !closeBtn.getAttribute('data-bound')) {
+            closeBtn.setAttribute('data-bound', '1');
+            closeBtn.addEventListener('click', hide);
+          }
+        }
+      })
+      .catch(function () {
+        content.innerHTML = '<div class="msg error show">Сервис недоступен.</div>';
+      });
+  };
+
+  /* Старая точка вызова: карточка всё так же открывается по мероприятию,
+     только теперь во всплывающем окне. */
+  window.gcnt.openEventCard = function (id) {
+    window.gcnt.showEventModal(id);
+  };
+})();
+</script>

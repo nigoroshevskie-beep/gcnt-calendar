@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Журнал изменений — ГЦНТ</title>
+  <?!= styles(); ?>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-brand">
+      <img
+        src="<?= logoDataUrl() ?>"
+        alt="Государственный центр народного творчества Красноярского края"
+        class="app-logo"
+      >
+      <div class="app-brand-title">
+        <span>Календарь мероприятий</span>
+        <span>Государственный центр народного творчества Красноярского края</span>
+      </div>
+    </div>
+
+    <nav class="app-nav">
+      <a href="?p=index">Главная</a>
+      <a href="?p=calendar">Календарь</a>
+      <a href="?p=events">Мероприятия</a>
+      <a href="?p=reports" class="manager-only">Отчёты</a>
+      <a href="?p=journal">Журнал</a>
+      <a id="adminLink" href="?p=admin" style="display:none">Администрирование</a>
+      <a id="settingsLink" href="?p=settings" style="display:none">Настройки</a>
+    </nav>
+
+    <div class="app-user">
+      <span id="userInfo"></span>
+      <button type="button" id="logoutBtn">Выйти</button>
+    </div>
+  </header>
+  <main>
+    <div class="card">
+      <h2>Фильтры журнала</h2>
+      <div class="toolbar">
+        <input id="jr-datefrom" type="date" title="С даты">
+        <input id="jr-dateto" type="date" title="По дату">
+        <input id="jr-actor" placeholder="Пользователь (email)" style="max-width:230px">
+        <select id="jr-eventType">
+          <option value="">Все действия</option>
+          <option>Создание мероприятия</option>
+          <option>Изменение мероприятия</option>
+          <option>Отмена мероприятия</option>
+          <option>Мягкое удаление мероприятия</option>
+          <option>Добавление сотрудника</option>
+          <option>Исключение сотрудника</option>
+        </select>
+        <input id="jr-object" placeholder="ID мероприятия (EVT-…)" style="max-width:170px">
+        <button id="jr-load" class="primary" type="button">Показать</button>
+      </div>
+      <div class="msg error" id="jr-error"></div>
+    </div>
+    <div class="card">
+      <div id="jr-page" style="font-size:13px;color:var(--muted);margin-bottom:8px"></div>
+      <div id="journalList"></div>
+      <div class="toolbar" style="margin-top:12px">
+        <button id="jr-prev" type="button">← Назад</button>
+        <button id="jr-next" type="button">Вперёд →</button>
+      </div>
+    </div>
+  </main>
+  <?!= include("gas-api"); ?><?!= include("common"); ?><?!= include("app"); ?>
+  <?!= include("journal-script"); ?>
+</body>
+</html>

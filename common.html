@@ -1,0 +1,96 @@
+<script>
+'use strict';
+/*
+ * ГЦНТ — common.html
+ * Общие помощники для всех страниц. Подключается к каждой странице первой.
+ * Раньше эти функции копировались в каждый раздел по отдельности —
+ * теперь здесь одна копия, правки делаются в одном месте.
+ */
+
+/* Экранирование текста: не даёт символам HTML «выполниться» внутри разметки. */
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/* Полный формат даты и времени: 05.01.2027, 14:30. */
+function fmt(v) {
+  if (!v) return '—';
+  return new Date(v).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit',
+    year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/* Короткий формат: 5 янв., 14:30. */
+function dstr(v) {
+  return new Date(v).toLocaleString('ru-RU', { day: '2-digit', month: 'short',
+    hour: '2-digit', minute: '2-digit' });
+}
+
+/* Класс цветной плашки статуса мероприятия: смысловые цвета
+   (запланировано — синий, в подготовке — жёлтый, проведено — зелёный,
+   перенесено — охра, отменено — серое зачёркнутое). */
+function statusClass(status) {
+  return { 'Запланировано': 'plan', 'В подготовке': 'warn', 'Проведено': 'done',
+    'Перенесено': 'move', 'Отменено': 'off' }[status] || 'off';
+}
+
+/* Токен защиты форм (приходит из cookie, которую выставляет сервер). */
+function csrfToken() {
+  var m = document.cookie.match(/(?:^|;\s*)gcnt_csrf=([^;]+)/);
+  return m ? decodeURIComponent(m[1]) : '';
+}
+
+/* Цвет мероприятия по подразделению: свой оттенок у каждого отдела,
+   один и тот же в календаре, на главной и в легенде. */
+var GCNT_DIV_PALETTE = [
+  ['#e7eef5', '#2f5d7c'], ['#e8f1e8', '#3f6b44'], ['#f7ecd7', '#8a5a10'],
+  ['#f3e2e1', '#9c3a34'], ['#e9e4f2', '#64497f'], ['#e4f0f2', '#20676f'],
+  ['#f3e6d7', '#7c4b2f'], ['#ede8dd', '#6f6552'], ['#e5e9f7', '#3f549c'],
+  ['#f0e7f0', '#8a3d7c'], ['#e2f0ea', '#2e7d64']
+];
+function divisionColor(id) {
+  var num = 0;
+  var s = String(id || '');
+  for (var i = 0; i < s.length; i++) num = (num * 31 + s.charCodeAt(i)) % 100000;
+  return GCNT_DIV_PALETTE[num % GCNT_DIV_PALETTE.length];
+}
+
+/*
+ * Загружает ВСЕ мероприятия периода по порциям (по 100 за раз), пока их
+ * больше одной порции. Раньше страницы просили «первые 100» и молча
+ * теряли всё остальное.
+ *
+ * opts = { from: ISO-строка, to: ISO-строка, overlap: true|false }
+ * overlap true — мероприятие попадает в период, если оно его пересекает
+ * (захватило до начала периода и продолжается внутри), а не только если
+ * его дата начала лежит внутри периода. Это правильно для календаря.
+ */
+function fetchAllEvents(opts) {
+  opts = opts || {};
+  var params = ['sortBy=starts_at', 'sortDir=asc', 'limit=100'];
+
+  if (opts.overlap) {
+    if (opts.from) params.push('overlapFrom=' + encodeURIComponent(opts.from));
+    if (opts.to) params.push('overlapTo=' + encodeURIComponent(opts.to));
+  } else {
+    if (opts.from) params.push('dateFrom=' + encodeURIComponent(opts.from));
+    if (opts.to) params.push('dateTo=' + encodeURIComponent(opts.to));
+  }
+
+  var base = '/api/events?' + params.join('&');
+
+  function fetchPage(page, collected) {
+    return fetch(base + '&page=' + page, { credentials: 'same-origin' })
+      .then(function (r) { return r.json(); })
+      .then(function (body) {
+        var items = (body && body.items) || [];
+        var all = collected.concat(items);
+        var full = (body && body.total !== undefined) ? body.total : all.length;
+        if (items.length && all.length < full) return fetchPage(page + 1, all);
+        return { items: all, total: full };
+      });
+  }
+
+  return fetchPage(1, []);
+}
+</script>

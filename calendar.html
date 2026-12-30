@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Календарь — ГЦНТ</title>
+  <?!= styles(); ?>
+</head>
+<body>
+  <header class="app-header">
+    <div class="app-brand">
+      <img
+        src="<?= logoDataUrl() ?>"
+        alt="Государственный центр народного творчества Красноярского края"
+        class="app-logo"
+      >
+      <div class="app-brand-title">
+        <span>Календарь мероприятий</span>
+        <span>Государственный центр народного творчества Красноярского края</span>
+      </div>
+    </div>
+
+    <nav class="app-nav">
+      <a href="?p=index">Главная</a>
+      <a href="?p=calendar">Календарь</a>
+      <a href="?p=events">Мероприятия</a>
+      <a href="?p=reports" class="manager-only">Отчёты</a>
+      <a href="?p=journal" class="manager-only">Журнал</a>
+      <a id="adminLink" href="?p=admin" style="display:none">Администрирование</a>
+      <a id="settingsLink" href="?p=settings" style="display:none">Настройки</a>
+    </nav>
+
+    <div class="app-user">
+      <span id="userInfo"></span>
+      <button type="button" id="logoutBtn">Выйти</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="card">
+      <div class="cal-head">
+        <button id="cal-prev-month" type="button">← Месяц</button>
+        <span class="cal-title" id="cal-title"></span>
+        <button id="cal-next-month" type="button">Месяц →</button>
+        <button id="cal-prev-year" type="button" title="Предыдущий год">« Год</button>
+        <span id="cal-year" style="font-size:13px;color:var(--muted)"></span>
+        <button id="cal-next-year" type="button" title="Следующий год">Год »</button>
+        <button id="cal-today" type="button">Текущий месяц</button>
+      </div>
+
+      <div class="toolbar">
+        <select id="cf-division"><option value="">Все подразделения</option></select>
+        <select id="cf-type"><option value="">Все виды (отдел/сектор/коллектив)</option>
+          <option>Отдел</option><option>Сектор</option><option>Творческий коллектив</option></select>
+        <select id="cf-responsible"><option value="">Все ответственные</option></select>
+        <select id="cf-status"><option value="">Все статусы</option>
+          <option>Черновик</option><option>Запланировано</option><option>В подготовке</option>
+          <option>Проведено</option><option>Перенесено</option><option>Отменено</option></select>
+        <select id="cf-category"><option value="">Все категории</option></select>
+      </div>
+
+      <div class="cal-legend" id="cal-legend"></div>
+
+      <div class="cal-grid" id="cal-grid"></div>
+      <div style="margin-top:8px">
+        <button id="cal-back" type="button" style="display:none">← Вернуться к календарю</button>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:14px">
+      <h2 id="cal-day-title">Выберите дату в календаре</h2>
+      <div class="ev-cards" id="cal-day-list"></div>
+    </div>
+  </main>
+  <?!= include("gas-api"); ?><?!= include("common"); ?><?!= include("app"); ?>
+  <?!= include("cards"); ?>
+  <?!= include("calendar-script"); ?>
+</body>
+</html>
