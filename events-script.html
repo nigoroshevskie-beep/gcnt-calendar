@@ -398,7 +398,7 @@
 
   /* ---------- Инициализация ---------- */
   fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (r) {
-    if (r.status !== 200) { location.href = '?p=login'; return null; }
+    if (r.status !== 200) { location.href = gcntPath('login'); return null; }
     return r.json();
   }).then(function (body) {
     if (!body) return;

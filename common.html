@@ -40,6 +40,22 @@ function csrfToken() {
   return m ? decodeURIComponent(m[1]) : '';
 }
 
+/*
+ * Переходы между страницами в Google Apps Script работают только по
+ * ПОЛНОМУ адресу приложения: короткое «?p=калledarь» внутри каркаса
+ * Google ведёт на пустоту. Эта функция собирает полный адрес из
+ * window.GCNT_WEB_APP_URL (он задан в <head> каждой страницы).
+ * В демо-версии (адрес не задан) работает обычный относительный переход.
+ */
+function gcntPath(page) {
+  var base = window.GCNT_WEB_APP_URL;
+  if (base && base.length > 12) {
+    window.top.location.href = base + '?p=' + page;
+    return '#';
+  }
+  return '?p=' + page;
+}
+
 /* Цвет мероприятия по подразделению: свой оттенок у каждого отдела,
    один и тот же в календаре, на главной и в легенде. */
 var GCNT_DIV_PALETTE = [

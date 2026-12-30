@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Отчёты — ГЦНТ</title>
   <?!= styles(); ?>
+  <script>window.GCNT_WEB_APP_URL = '<?= webAppUrl ?>';</script>
 </head>
 <body>
   <header class="app-header">
@@ -21,13 +22,13 @@
     </div>
 
     <nav class="app-nav">
-      <a href="?p=index">Главная</a>
-      <a href="?p=calendar">Календарь</a>
-      <a href="?p=events">Мероприятия</a>
-      <a href="?p=reports">Отчёты</a>
-      <a href="?p=journal" class="manager-only">Журнал</a>
-      <a id="adminLink" href="?p=admin" style="display:none">Администрирование</a>
-      <a id="settingsLink" href="?p=settings" style="display:none">Настройки</a>
+      <a href="<?= webAppUrl ?>?p=index">Главная</a>
+      <a href="<?= webAppUrl ?>?p=calendar">Календарь</a>
+      <a href="<?= webAppUrl ?>?p=events">Мероприятия</a>
+      <a href="<?= webAppUrl ?>?p=reports">Отчёты</a>
+      <a href="<?= webAppUrl ?>?p=journal" class="manager-only">Журнал</a>
+      <a id="adminLink" href="<?= webAppUrl ?>?p=admin" style="display:none">Администрирование</a>
+      <a id="settingsLink" href="<?= webAppUrl ?>?p=settings" style="display:none">Настройки</a>
     </nav>
 
     <div class="app-user">

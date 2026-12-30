@@ -61,7 +61,7 @@
           tr.addEventListener('click', function () {
             var id = entries[i].objectId;
             if (id && entries[i].objectType === 'Мероприятие') {
-              location.href = '?p=events';
+              location.href = gcntPath('events');
             }
           });
         });
@@ -75,7 +75,7 @@
   document.getElementById('jr-prev').addEventListener('click', function () { page--; load(); });
   document.getElementById('jr-next').addEventListener('click', function () { page++; load(); });
   fetch('/api/auth/me', { credentials: 'same-origin' }).then(function (r) {
-    if (r.status !== 200) { location.href = '?p=login'; return null; }
+    if (r.status !== 200) { location.href = gcntPath('login'); return null; }
     return r.json();
   }).then(function (body) {
     if (!body) return;
